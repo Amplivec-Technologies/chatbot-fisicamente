@@ -1,4 +1,8 @@
-const ASSISTANT_DELAY = 700;
+import {
+  createConversationClient,
+  type ConversationClient,
+} from './conversation-api';
+
 const MAX_TEXTAREA_HEIGHT = 144;
 
 interface ChatElements {
@@ -7,6 +11,7 @@ interface ChatElements {
   messageList: HTMLElement;
   characterCount: HTMLElement;
   error: HTMLElement;
+  submit: HTMLButtonElement;
 }
 
 function getRequiredElement<T extends HTMLElement>(
@@ -65,19 +70,27 @@ function resizeInput(input: HTMLTextAreaElement): void {
   input.style.height = `${Math.min(input.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
 }
 
-export function initializeChat(root: Document): void {
+export function initializeChat(
+  root: Document,
+  client: ConversationClient = createConversationClient(),
+): void {
   const elements: ChatElements = {
     form: getRequiredElement(root, '#message-form'),
     input: getRequiredElement(root, '#message-input'),
     messageList: getRequiredElement(root, '#message-list'),
     characterCount: getRequiredElement(root, '#character-count'),
     error: getRequiredElement(root, '#message-error'),
+    submit: getRequiredElement(root, '#message-form button[type="submit"]'),
   };
 
-  const submitMessage = (): void => {
+  const submitMessage = async (): Promise<void> => {
     const messageText = elements.input.value.trim();
 
-    if (messageText.length === 0) {
+    if (messageText.length === 0 || elements.submit.disabled) {
+      if (elements.submit.disabled) {
+        return;
+      }
+
       elements.error.textContent = 'Escribí un mensaje antes de enviarlo.';
       elements.input.setAttribute('aria-invalid', 'true');
       elements.input.focus();
@@ -90,24 +103,30 @@ export function initializeChat(root: Document): void {
     elements.messageList.append(createMessage(root, messageText, 'user'));
     elements.input.value = '';
     elements.characterCount.textContent = '0';
+    elements.input.disabled = true;
+    elements.submit.disabled = true;
     resizeInput(elements.input);
     scrollToLatest(elements.messageList);
 
-    window.setTimeout(() => {
-      const response = createMessage(
-        root,
-        'Recibí tu consulta. La conexión con el asistente estará disponible muy pronto.',
-        'assistant',
+    try {
+      const response = await client.sendMessage(messageText);
+      elements.messageList.append(
+        createMessage(root, response.content, response.role),
       );
-
-      elements.messageList.append(response);
       scrollToLatest(elements.messageList);
-    }, ASSISTANT_DELAY);
+    } catch {
+      elements.error.textContent =
+        'No pudimos enviar tu mensaje. Intentá nuevamente.';
+    } finally {
+      elements.input.disabled = false;
+      elements.submit.disabled = false;
+      elements.input.focus();
+    }
   };
 
   elements.form.addEventListener('submit', (event) => {
     event.preventDefault();
-    submitMessage();
+    void submitMessage();
   });
 
   elements.input.addEventListener('input', () => {
@@ -124,6 +143,6 @@ export function initializeChat(root: Document): void {
     }
 
     event.preventDefault();
-    submitMessage();
+    void submitMessage();
   });
 }

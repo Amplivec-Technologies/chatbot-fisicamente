@@ -343,6 +343,12 @@ textarea[aria-invalid='true']::placeholder {
   background: var(--color-accent-light);
 }
 
+.input-row button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+  transform: none;
+}
+
 .input-row button:focus-visible,
 .brand:focus-visible {
   outline: 3px solid var(--color-focus);

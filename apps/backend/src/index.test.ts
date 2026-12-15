@@ -1,15 +1,37 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { handleRequest, type Env } from './index';
+import { handleRequest, type ConversationProcessor, type Env } from './index';
 
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
 };
+const conversationRequest = {
+  conversationId: 'conversation-1',
+  message: 'Hello',
+  requestId: 'request-1',
+  sessionId: 'session-1',
+};
+const conversationResponse = {
+  conversationId: conversationRequest.conversationId,
+  message: { content: 'Respuesta del servicio', role: 'assistant' as const },
+  metadata: {
+    instructionVersion: 'v1',
+    provider: { model: 'test-model', name: 'test-provider' },
+    tokenUsage: { input: 1, output: 2, total: 3 },
+  },
+  requestId: conversationRequest.requestId,
+  sessionId: conversationRequest.sessionId,
+};
+
+function createProcessor(): ConversationProcessor {
+  return { process: vi.fn().mockResolvedValue(conversationResponse) };
+}
 
 describe('handleRequest', () => {
-  it('returns the fixed response for a JSON POST request', async () => {
+  it('passes a valid JSON POST request to the conversation service', async () => {
+    const processor = createProcessor();
     const request = new Request('https://api.example.com/', {
-      body: JSON.stringify({ message: 'Hello' }),
+      body: JSON.stringify(conversationRequest),
       headers: {
         'Content-Type': 'application/json',
         Origin: env.ALLOWED_ORIGIN,
@@ -17,10 +39,12 @@ describe('handleRequest', () => {
       method: 'POST',
     });
 
-    const response = await handleRequest(request, env);
+    const response = await handleRequest(request, env, processor);
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toBe('Hola Pepito');
+    expect(await response.json()).toEqual(conversationResponse);
+    expect(processor.process).toHaveBeenCalledWith(conversationRequest);
+    expect(response.headers.get('Content-Type')).toContain('application/json');
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
       env.ALLOWED_ORIGIN,
     );
@@ -43,7 +67,7 @@ describe('handleRequest', () => {
     );
   });
 
-  it('rejects malformed JSON', async () => {
+  it('rejects malformed JSON with a JSON error', async () => {
     const request = new Request('https://api.example.com/', {
       body: '{',
       headers: { 'Content-Type': 'application/json' },
@@ -53,7 +77,38 @@ describe('handleRequest', () => {
     const response = await handleRequest(request, env);
 
     expect(response.status).toBe(400);
-    expect(await response.text()).toBe('Invalid JSON');
+    expect(await response.json()).toEqual({
+      error: { code: 'invalid_json', message: 'Invalid JSON' },
+    });
+  });
+
+  it('rejects requests that do not match the HTTP contract', async () => {
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify({ message: 'Hello' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, createProcessor());
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'invalid_request' },
+    });
+  });
+
+  it('rejects empty required values before invoking the service', async () => {
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify({ ...conversationRequest, message: '  ' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(400);
+    expect(processor.process).not.toHaveBeenCalled();
   });
 
   it('requires a JSON content type', async () => {
@@ -76,5 +131,26 @@ describe('handleRequest', () => {
 
     expect(response.status).toBe(405);
     expect(response.headers.get('Allow')).toBe('POST, OPTIONS');
+  });
+
+  it('does not expose unexpected service errors', async () => {
+    const processor: ConversationProcessor = {
+      process: vi.fn().mockRejectedValue(new Error('provider secret')),
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'conversation_failed',
+        message: 'The conversation could not be processed',
+      },
+    });
   });
 });

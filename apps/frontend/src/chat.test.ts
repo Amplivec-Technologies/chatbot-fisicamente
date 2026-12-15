@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeChat } from './chat';
+import type { ConversationClient } from './conversation-api';
 
 const chatMarkup = `
   <form id="message-form">
@@ -11,15 +12,24 @@ const chatMarkup = `
   <div id="message-list"></div>
 `;
 
+function createClient(): ConversationClient {
+  return {
+    sendMessage: vi.fn().mockResolvedValue({
+      content: 'Respuesta desde la API',
+      role: 'assistant',
+    }),
+  };
+}
+
 describe('chat interface', () => {
   beforeEach(() => {
     document.body.innerHTML = chatMarkup;
     Element.prototype.scrollTo = vi.fn();
-    initializeChat(document);
   });
 
-  it('adds the user message and the local assistant response', () => {
-    vi.useFakeTimers();
+  it('sends the user message and displays the API response', async () => {
+    const client = createClient();
+    initializeChat(document, client);
     const form = document.querySelector<HTMLFormElement>('#message-form');
     const input = document.querySelector<HTMLTextAreaElement>('#message-input');
 
@@ -31,15 +41,38 @@ describe('chat interface', () => {
     );
     expect(input!.value).toBe('');
 
-    vi.runAllTimers();
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[data-role="assistant"]')?.textContent,
+      ).toContain('Respuesta desde la API');
+    });
+    expect(client.sendMessage).toHaveBeenCalledWith(
+      '¿Cuáles son los horarios?',
+    );
+  });
 
-    expect(
-      document.querySelector('[data-role="assistant"]')?.textContent,
-    ).toContain('Recibí tu consulta');
-    vi.useRealTimers();
+  it('shows an accessible error when the API request fails', async () => {
+    const client: ConversationClient = {
+      sendMessage: vi.fn().mockRejectedValue(new Error('Network error')),
+    };
+    initializeChat(document, client);
+    const form = document.querySelector<HTMLFormElement>('#message-form');
+    const input = document.querySelector<HTMLTextAreaElement>('#message-input');
+
+    input!.value = 'Hola';
+    form!.requestSubmit();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#message-error')?.textContent).toBe(
+        'No pudimos enviar tu mensaje. Intentá nuevamente.',
+      );
+    });
+    expect(input!.disabled).toBe(false);
   });
 
   it('does not send an empty message and exposes an accessible error', () => {
+    const client = createClient();
+    initializeChat(document, client);
     const form = document.querySelector<HTMLFormElement>('#message-form');
     const input = document.querySelector<HTMLTextAreaElement>('#message-input');
 
@@ -50,9 +83,11 @@ describe('chat interface', () => {
     );
     expect(input!.getAttribute('aria-invalid')).toBe('true');
     expect(document.querySelector('[data-role="user"]')).toBeNull();
+    expect(client.sendMessage).not.toHaveBeenCalled();
   });
 
   it('updates the character count while typing', () => {
+    initializeChat(document, createClient());
     const input = document.querySelector<HTMLTextAreaElement>('#message-input');
 
     input!.value = 'Hola';
@@ -62,6 +97,7 @@ describe('chat interface', () => {
   });
 
   it('sends with Enter and preserves Shift + Enter for multiline messages', () => {
+    initializeChat(document, createClient());
     const input = document.querySelector<HTMLTextAreaElement>('#message-input');
     input!.value = 'Primera línea';
 
