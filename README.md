@@ -57,10 +57,8 @@ secretos reales.
 
 ## Desarrollo local
 
-Cada aplicacion mantiene sus propios comandos y dependencias dentro de su
-workspace. La interfaz y la Worker agregaran sus comandos de desarrollo al ser
-implementadas en sus historias correspondientes. Para ejecutar un comando de un
-workspace:
+Cada aplicación mantiene sus propios comandos y dependencias dentro de su
+workspace. Para ejecutar un comando de un workspace:
 
 ```sh
 npm run <comando> --workspace @fisicamente/frontend

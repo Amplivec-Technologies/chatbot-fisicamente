@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07111f" />
+    <meta
+      name="description"
+      content="Interfaz de conversación del asistente virtual de Fisicamente."
+    />
+    <title>Asistente | Fisicamente</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#message-input">Ir al campo de mensaje</a>
+
+    <main class="chat-shell">
+      <header class="app-header">
+        <a class="brand" href="/" aria-label="Fisicamente, inicio">
+          <span class="brand-mark" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+          </span>
+          <span class="brand-name">FISICA<span>MENTE</span></span>
+        </a>
+
+        <div class="assistant-status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Asistente disponible</span>
+        </div>
+      </header>
+
+      <section class="conversation" aria-labelledby="conversation-title">
+        <div class="conversation-heading">
+          <p class="eyebrow">ESPACIO DE CONSULTA</p>
+          <h1 id="conversation-title">¿En qué podemos ayudarte?</h1>
+          <p>Escribí tu consulta y conversemos.</p>
+        </div>
+
+        <div
+          id="message-list"
+          class="message-list"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          aria-label="Historial de la conversación"
+        >
+          <article class="message message--assistant">
+            <div class="avatar" aria-hidden="true">F</div>
+            <div class="message-content">
+              <p class="message-author">Asistente Fisicamente</p>
+              <div class="message-bubble">
+                <p>
+                  ¡Hola! Soy el asistente virtual de Fisicamente. Contame qué
+                  necesitás y te ayudo a encontrar el próximo paso.
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <footer class="composer-area">
+        <form id="message-form" class="composer" novalidate>
+          <label for="message-input">Tu mensaje</label>
+          <div class="input-row">
+            <textarea
+              id="message-input"
+              name="message"
+              rows="1"
+              maxlength="600"
+              placeholder="Escribí tu consulta..."
+              aria-describedby="message-help message-error"
+              required
+            ></textarea>
+            <button type="submit" aria-label="Enviar mensaje">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m5 12 14-7-4 14-3-6-7-1Z"></path>
+                <path d="m12 13 7-8"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="composer-meta">
+            <p id="message-help">
+              Enter para enviar · Shift + Enter para una nueva línea
+            </p>
+            <p><span id="character-count">0</span>/600</p>
+          </div>
+          <p id="message-error" class="message-error" aria-live="assertive"></p>
+        </form>
+        <p class="privacy-note">
+          No compartas información personal o sensible.
+        </p>
+      </footer>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
