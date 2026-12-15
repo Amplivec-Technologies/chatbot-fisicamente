@@ -2,6 +2,7 @@ export type AIProviderErrorCode =
   | 'authentication'
   | 'invalid_request'
   | 'network'
+  | 'quota_exceeded'
   | 'rate_limit'
   | 'unexpected_response'
   | 'unavailable';

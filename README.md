@@ -90,17 +90,19 @@ El backend utiliza `.dev.vars` durante el desarrollo local y secretos de
 Cloudflare en los entornos desplegados. Las claves de Groq y OpenAI deben
 permanecer exclusivamente en el backend.
 
-| Componente | Variable                     | Proposito                                  |
-| ---------- | ---------------------------- | ------------------------------------------ |
-| Frontend   | `VITE_API_URL`               | URL base de la API                         |
-| Backend    | `ALLOWED_ORIGIN`             | Origen autorizado por CORS                 |
-| Backend    | `AI_PROVIDER`                | Proveedor activo (`groq` u `openai`)       |
-| Backend    | `GROQ_API_KEY`               | Credencial privada de Groq                 |
-| Backend    | `GROQ_MODEL`                 | Modelo de Groq                             |
-| Backend    | `GROQ_TEMPERATURE`           | Aleatoriedad de Groq entre `0` y `2`       |
-| Backend    | `GROQ_MAX_COMPLETION_TOKENS` | Limite maximo de tokens generados por Groq |
-| Backend    | `OPENAI_API_KEY`             | Credencial privada de OpenAI               |
-| Backend    | `OPENAI_MODEL`               | Modelo de OpenAI                           |
+| Componente | Variable                       | Proposito                                    |
+| ---------- | ------------------------------ | -------------------------------------------- |
+| Frontend   | `VITE_API_URL`                 | URL base de la API                           |
+| Backend    | `ALLOWED_ORIGIN`               | Origen autorizado por CORS                   |
+| Backend    | `AI_PROVIDER`                  | Proveedor activo (`groq` u `openai`)         |
+| Backend    | `GROQ_API_KEY`                 | Credencial privada de Groq                   |
+| Backend    | `GROQ_MODEL`                   | Modelo de Groq                               |
+| Backend    | `GROQ_TEMPERATURE`             | Aleatoriedad de Groq entre `0` y `2`         |
+| Backend    | `GROQ_MAX_COMPLETION_TOKENS`   | Limite maximo de tokens generados por Groq   |
+| Backend    | `OPENAI_API_KEY`               | Credencial privada de OpenAI                 |
+| Backend    | `OPENAI_MODEL`                 | Modelo de OpenAI                             |
+| Backend    | `OPENAI_TEMPERATURE`           | Aleatoriedad de OpenAI entre `0` y `2`       |
+| Backend    | `OPENAI_MAX_COMPLETION_TOKENS` | Limite maximo de tokens generados por OpenAI |
 
 Los contratos pueden ampliarse a medida que se incorporen persistencia y otros
 servicios, manteniendo actualizados los archivos de ejemplo.

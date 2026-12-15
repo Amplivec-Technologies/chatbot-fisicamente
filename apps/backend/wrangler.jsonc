@@ -11,5 +11,8 @@
     "GROQ_MAX_COMPLETION_TOKENS": "1024",
     "GROQ_MODEL": "llama-3.3-70b-versatile",
     "GROQ_TEMPERATURE": "0.2",
+    "OPENAI_MAX_COMPLETION_TOKENS": "1024",
+    "OPENAI_MODEL": "gpt-4.1-mini",
+    "OPENAI_TEMPERATURE": "0.2",
   },
 }
