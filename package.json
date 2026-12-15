@@ -14,7 +14,7 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run format:check"
+    "check": "npm run format:check && npm run check --workspace @fisicamente/backend"
   },
   "devDependencies": {
     "prettier": "3.7.4"

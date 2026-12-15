@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "chatbot-fisicamente-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-11",
+  "observability": {
+    "enabled": true,
+  },
+  "vars": {
+    "ALLOWED_ORIGIN": "*",
+  },
+}
