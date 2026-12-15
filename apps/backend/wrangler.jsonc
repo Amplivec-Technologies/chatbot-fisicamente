@@ -8,5 +8,8 @@
   },
   "vars": {
     "ALLOWED_ORIGIN": "*",
+    "GROQ_MAX_COMPLETION_TOKENS": "1024",
+    "GROQ_MODEL": "llama-3.3-70b-versatile",
+    "GROQ_TEMPERATURE": "0.2",
   },
 }

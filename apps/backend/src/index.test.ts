@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { handleRequest, type ConversationProcessor, type Env } from './index';
 
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
+  GROQ_API_KEY: 'test-api-key',
+  GROQ_MODEL: 'test-model',
 };
 const conversationRequest = {
   conversationId: 'conversation-1',
@@ -28,6 +30,10 @@ function createProcessor(): ConversationProcessor {
 }
 
 describe('handleRequest', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('passes a valid JSON POST request to the conversation service', async () => {
     const processor = createProcessor();
     const request = new Request('https://api.example.com/', {
@@ -152,5 +158,44 @@ describe('handleRequest', () => {
         message: 'The conversation could not be processed',
       },
     });
+  });
+
+  it('processes a request through the configured Groq provider', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: 'Respuesta generada por Groq',
+              role: 'assistant',
+            },
+          },
+        ],
+        model: env.GROQ_MODEL,
+        usage: {
+          completion_tokens: 5,
+          prompt_tokens: 10,
+          total_tokens: 15,
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      message: { content: 'Respuesta generada por Groq', role: 'assistant' },
+      metadata: {
+        provider: { model: env.GROQ_MODEL, name: 'groq' },
+        tokenUsage: { input: 10, output: 5, total: 15 },
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

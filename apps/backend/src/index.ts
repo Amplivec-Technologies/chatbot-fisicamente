@@ -1,36 +1,21 @@
 import {
   ConversationService,
-  type AIProvider,
   type ConversationRequest,
   type ConversationResponse,
 } from './conversation';
+import { GroqProvider } from './providers/groq-provider';
 
 export interface Env {
   ALLOWED_ORIGIN: string;
+  GROQ_API_KEY: string;
+  GROQ_MAX_COMPLETION_TOKENS?: string;
+  GROQ_MODEL: string;
+  GROQ_TEMPERATURE?: string;
 }
 
 export interface ConversationProcessor {
   process(request: ConversationRequest): Promise<ConversationResponse>;
 }
-
-const temporaryProvider: AIProvider = {
-  async generate() {
-    return {
-      content:
-        'Recibí tu consulta. La conexión con el asistente estará disponible muy pronto.',
-      provider: { model: 'temporary', name: 'temporary' },
-      tokenUsage: { input: 0, output: 0, total: 0 },
-    };
-  },
-};
-
-const conversationService = new ConversationService({
-  instructions: {
-    content: 'Respondé las consultas del chatbot de Fisicamente.',
-    version: 'temporary-v1',
-  },
-  provider: temporaryProvider,
-});
 
 function getCorsHeaders(request: Request, env: Env): Headers {
   const headers = new Headers();
@@ -69,7 +54,7 @@ function createErrorResponse(
 export async function handleRequest(
   request: Request,
   env: Env,
-  processor: ConversationProcessor = conversationService,
+  processor?: ConversationProcessor,
 ): Promise<Response> {
   const corsHeaders = getCorsHeaders(request, env);
   const url = new URL(request.url);
@@ -132,7 +117,9 @@ export async function handleRequest(
   }
 
   try {
-    const response = await processor.process(body);
+    const response = await (
+      processor ?? createConversationProcessor(env)
+    ).process(body);
 
     return createJsonResponse(response, 200, corsHeaders);
   } catch {
@@ -143,6 +130,61 @@ export async function handleRequest(
       corsHeaders,
     );
   }
+}
+
+function createConversationProcessor(env: Env): ConversationProcessor {
+  return new ConversationService({
+    instructions: {
+      content: 'Respondé las consultas del chatbot de Fisicamente.',
+      version: 'v1',
+    },
+    provider: new GroqProvider({
+      apiKey: env.GROQ_API_KEY,
+      maxCompletionTokens: parseOptionalInteger(
+        env.GROQ_MAX_COMPLETION_TOKENS,
+        'GROQ_MAX_COMPLETION_TOKENS',
+      ),
+      model: env.GROQ_MODEL,
+      temperature: parseOptionalNumber(
+        env.GROQ_TEMPERATURE,
+        'GROQ_TEMPERATURE',
+      ),
+    }),
+  });
+}
+
+function parseOptionalInteger(
+  value: string | undefined,
+  name: string,
+): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isInteger(parsed)) {
+    throw new TypeError(`${name} must be an integer`);
+  }
+
+  return parsed;
+}
+
+function parseOptionalNumber(
+  value: string | undefined,
+  name: string,
+): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isFinite(parsed)) {
+    throw new TypeError(`${name} must be a number`);
+  }
+
+  return parsed;
 }
 
 function isConversationRequest(value: unknown): value is ConversationRequest {

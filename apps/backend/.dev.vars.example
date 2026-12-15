@@ -2,6 +2,8 @@
 ALLOWED_ORIGIN=http://localhost:5173
 AI_PROVIDER=groq
 GROQ_API_KEY=replace-with-local-secret
-GROQ_MODEL=replace-with-model-name
+GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_TEMPERATURE=0.2
+GROQ_MAX_COMPLETION_TOKENS=1024
 OPENAI_API_KEY=replace-with-local-secret
 OPENAI_MODEL=replace-with-model-name
