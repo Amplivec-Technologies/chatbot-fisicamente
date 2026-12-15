@@ -1,0 +1,7 @@
+# Local development values only. Replace placeholders in .dev.vars.
+ALLOWED_ORIGIN=http://localhost:5173
+AI_PROVIDER=groq
+GROQ_API_KEY=replace-with-local-secret
+GROQ_MODEL=replace-with-model-name
+OPENAI_API_KEY=replace-with-local-secret
+OPENAI_MODEL=replace-with-model-name

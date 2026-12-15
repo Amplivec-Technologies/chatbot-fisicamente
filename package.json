@@ -1,0 +1,22 @@
+{
+  "name": "chatbot-fisicamente",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Chatbot web multiproveedor de Fisicamente",
+  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.14.0 <23",
+    "npm": ">=10.9.0"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run format:check"
+  },
+  "devDependencies": {
+    "prettier": "3.7.4"
+  }
+}
