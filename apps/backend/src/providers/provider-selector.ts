@@ -4,6 +4,11 @@ import { OpenAIProvider } from './openai-provider';
 
 export type AIProviderName = 'groq' | 'openai';
 
+const MAX_COMPLETION_TOKENS: Readonly<Record<AIProviderName, number>> = {
+  groq: 2_048,
+  openai: 1_024,
+};
+
 export interface ProviderEnvironment {
   AI_PROVIDER?: string;
   GROQ_API_KEY?: string;
@@ -26,9 +31,10 @@ export function createAIProvider(
     return new GroqProvider(
       {
         apiKey: requireValue(env.GROQ_API_KEY, 'GROQ_API_KEY'),
-        maxCompletionTokens: parseOptionalInteger(
+        maxCompletionTokens: parseCompletionLimit(
           env.GROQ_MAX_COMPLETION_TOKENS,
           'GROQ_MAX_COMPLETION_TOKENS',
+          MAX_COMPLETION_TOKENS.groq,
         ),
         model: requireValue(env.GROQ_MODEL, 'GROQ_MODEL'),
         temperature: parseOptionalNumber(
@@ -43,9 +49,10 @@ export function createAIProvider(
   return new OpenAIProvider(
     {
       apiKey: requireValue(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
-      maxCompletionTokens: parseOptionalInteger(
+      maxCompletionTokens: parseCompletionLimit(
         env.OPENAI_MAX_COMPLETION_TOKENS,
         'OPENAI_MAX_COMPLETION_TOKENS',
+        MAX_COMPLETION_TOKENS.openai,
       ),
       model: requireValue(env.OPENAI_MODEL, 'OPENAI_MODEL'),
       temperature: parseOptionalNumber(
@@ -73,18 +80,15 @@ function requireValue(value: string | undefined, name: string): string {
   return value;
 }
 
-function parseOptionalInteger(
+function parseCompletionLimit(
   value: string | undefined,
   name: string,
-): number | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
+  maximum: number,
+): number {
   const parsed = Number(requireValue(value, name));
 
-  if (!Number.isInteger(parsed)) {
-    throw new TypeError(`${name} must be an integer`);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > maximum) {
+    throw new TypeError(`${name} must be an integer between 1 and ${maximum}`);
   }
 
   return parsed;

@@ -1,4 +1,5 @@
 import {
+  AIProviderError,
   ConversationService,
   MAX_CONTEXT_INPUT_MESSAGES,
   MAX_CONTEXT_MESSAGE_LENGTH,
@@ -10,22 +11,33 @@ import {
   createAIProvider,
   type ProviderEnvironment,
 } from './providers/provider-selector';
+import { consumeProviderAllowance } from './security/provider-usage-limiter';
+
+export { ProviderUsageLimiter } from './security/provider-usage-limiter';
 
 export interface Env extends ProviderEnvironment {
-  ALLOWED_ORIGIN: string;
+  ALLOWED_ORIGIN?: string;
+  PROVIDER_USAGE_LIMITER: DurableObjectNamespace;
+  REQUEST_RATE_LIMITER: RateLimit;
 }
 
 export interface ConversationProcessor {
   process(request: ConversationRequest): Promise<ConversationResponse>;
 }
 
-function getCorsHeaders(request: Request, env: Env): Headers {
-  const headers = new Headers();
+const MAX_IDENTIFIER_LENGTH = 128;
+const MAX_REQUEST_BODY_BYTES = 65_536;
+const RATE_LIMIT_RETRY_SECONDS = 60;
+
+function getResponseHeaders(request: Request, env: Env): Headers {
+  const headers = new Headers({
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  });
   const origin = request.headers.get('Origin');
 
-  if (env.ALLOWED_ORIGIN === '*') {
-    headers.set('Access-Control-Allow-Origin', '*');
-  } else if (origin === env.ALLOWED_ORIGIN) {
+  if (origin !== null && getAllowedOrigins(env).includes(origin)) {
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Vary', 'Origin');
   }
@@ -58,29 +70,80 @@ export async function handleRequest(
   env: Env,
   processor?: ConversationProcessor,
 ): Promise<Response> {
-  const corsHeaders = getCorsHeaders(request, env);
+  const responseHeaders = getResponseHeaders(request, env);
   const url = new URL(request.url);
 
+  if (getAllowedOrigins(env).length === 0) {
+    return createErrorResponse(
+      'security_configuration_invalid',
+      'Request cannot be processed securely',
+      503,
+      responseHeaders,
+    );
+  }
+
+  try {
+    const { success } = await env.REQUEST_RATE_LIMITER.limit({
+      key: getVisitorKey(request),
+    });
+
+    if (!success) {
+      responseHeaders.set('Retry-After', RATE_LIMIT_RETRY_SECONDS.toString());
+
+      return createErrorResponse(
+        'rate_limit_exceeded',
+        'Too Many Requests',
+        429,
+        responseHeaders,
+      );
+    }
+  } catch {
+    return createErrorResponse(
+      'security_control_unavailable',
+      'Request cannot be processed securely',
+      503,
+      responseHeaders,
+    );
+  }
+
   if (url.pathname !== '/') {
-    return createErrorResponse('not_found', 'Not Found', 404, corsHeaders);
+    return createErrorResponse('not_found', 'Not Found', 404, responseHeaders);
   }
 
   if (request.method === 'OPTIONS') {
-    corsHeaders.set('Access-Control-Allow-Headers', 'Content-Type');
-    corsHeaders.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    corsHeaders.set('Access-Control-Max-Age', '86400');
+    if (!isOriginAllowed(request, env)) {
+      return createErrorResponse(
+        'origin_forbidden',
+        'Origin Not Allowed',
+        403,
+        responseHeaders,
+      );
+    }
 
-    return new Response(null, { headers: corsHeaders, status: 204 });
+    responseHeaders.set('Access-Control-Allow-Headers', 'Content-Type');
+    responseHeaders.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    responseHeaders.set('Access-Control-Max-Age', '86400');
+
+    return new Response(null, { headers: responseHeaders, status: 204 });
   }
 
   if (request.method !== 'POST') {
-    corsHeaders.set('Allow', 'POST, OPTIONS');
+    responseHeaders.set('Allow', 'POST, OPTIONS');
 
     return createErrorResponse(
       'method_not_allowed',
       'Method Not Allowed',
       405,
-      corsHeaders,
+      responseHeaders,
+    );
+  }
+
+  if (!isOriginAllowed(request, env)) {
+    return createErrorResponse(
+      'origin_forbidden',
+      'Origin Not Allowed',
+      403,
+      responseHeaders,
     );
   }
 
@@ -92,20 +155,45 @@ export async function handleRequest(
       'unsupported_media_type',
       'Content-Type must be application/json',
       415,
-      corsHeaders,
+      responseHeaders,
+    );
+  }
+
+  const contentLength = Number(request.headers.get('Content-Length'));
+
+  if (
+    Number.isFinite(contentLength) &&
+    contentLength > MAX_REQUEST_BODY_BYTES
+  ) {
+    return createErrorResponse(
+      'payload_too_large',
+      'Request body is too large',
+      413,
+      responseHeaders,
     );
   }
 
   let body: unknown;
 
   try {
-    body = await request.json();
+    const bodyText = await readRequestBody(request);
+
+    if (bodyText === null) {
+      return createErrorResponse(
+        'payload_too_large',
+        'Request body is too large',
+        413,
+        responseHeaders,
+      );
+    }
+
+    body = JSON.parse(bodyText);
   } catch {
     return createErrorResponse(
       'invalid_json',
       'Invalid JSON',
       400,
-      corsHeaders,
+      responseHeaders,
     );
   }
 
@@ -114,22 +202,70 @@ export async function handleRequest(
       'invalid_request',
       'The request does not match the conversation contract',
       400,
-      corsHeaders,
+      responseHeaders,
     );
   }
 
-  try {
-    const response = await (
-      processor ?? createConversationProcessor(env)
-    ).process(body);
+  let conversationProcessor: ConversationProcessor;
 
-    return createJsonResponse(response, 200, corsHeaders);
+  try {
+    conversationProcessor = processor ?? createConversationProcessor(env);
   } catch {
     return createErrorResponse(
       'conversation_failed',
       'The conversation could not be processed',
       500,
-      corsHeaders,
+      responseHeaders,
+    );
+  }
+
+  try {
+    const success = await consumeProviderAllowance(
+      env.PROVIDER_USAGE_LIMITER,
+      env.AI_PROVIDER,
+    );
+
+    if (!success) {
+      responseHeaders.set('Retry-After', RATE_LIMIT_RETRY_SECONDS.toString());
+
+      return createErrorResponse(
+        'provider_usage_limit_exceeded',
+        'Provider usage limit exceeded',
+        429,
+        responseHeaders,
+      );
+    }
+  } catch {
+    return createErrorResponse(
+      'security_control_unavailable',
+      'Request cannot be processed securely',
+      503,
+      responseHeaders,
+    );
+  }
+
+  try {
+    const response = await conversationProcessor.process(body);
+
+    return createJsonResponse(response, 200, responseHeaders);
+  } catch (error) {
+    if (
+      error instanceof AIProviderError &&
+      (error.code === 'quota_exceeded' || error.code === 'rate_limit')
+    ) {
+      return createErrorResponse(
+        'provider_limit_exceeded',
+        'The provider consumption limit was reached',
+        429,
+        responseHeaders,
+      );
+    }
+
+    return createErrorResponse(
+      'conversation_failed',
+      'The conversation could not be processed',
+      500,
+      responseHeaders,
     );
   }
 }
@@ -152,11 +288,21 @@ function isConversationRequest(value: unknown): value is ConversationRequest {
   const request = value as Partial<ConversationRequest>;
 
   return (
+    hasOnlyKeys(value, [
+      'context',
+      'conversationId',
+      'message',
+      'requestId',
+      'sessionId',
+    ]) &&
     isNonEmptyString(request.conversationId) &&
+    request.conversationId.length <= MAX_IDENTIFIER_LENGTH &&
     isNonEmptyString(request.message) &&
     request.message.length <= MAX_REQUEST_MESSAGE_LENGTH &&
     isNonEmptyString(request.requestId) &&
+    request.requestId.length <= MAX_IDENTIFIER_LENGTH &&
     isNonEmptyString(request.sessionId) &&
+    request.sessionId.length <= MAX_IDENTIFIER_LENGTH &&
     (request.context === undefined ||
       isConversationContext(
         request.context,
@@ -183,6 +329,7 @@ function isConversationContext(
   const messages = context.messages;
 
   return (
+    hasOnlyKeys(value, ['conversationId', 'messages', 'sessionId']) &&
     context.conversationId === conversationId &&
     context.sessionId === sessionId &&
     Array.isArray(messages) &&
@@ -191,6 +338,7 @@ function isConversationContext(
       (message: unknown) =>
         typeof message === 'object' &&
         message !== null &&
+        hasOnlyKeys(message, ['content', 'role']) &&
         isNonEmptyString((message as { content?: unknown }).content) &&
         (message as { content: string }).content.length <=
           MAX_CONTEXT_MESSAGE_LENGTH &&
@@ -198,6 +346,56 @@ function isConversationContext(
           (message as { role?: unknown }).role === 'user'),
     )
   );
+}
+
+function getAllowedOrigins(env: Env): string[] {
+  return (env.ALLOWED_ORIGIN ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0 && origin !== '*');
+}
+
+function isOriginAllowed(request: Request, env: Env): boolean {
+  const origin = request.headers.get('Origin');
+
+  return origin === null || getAllowedOrigins(env).includes(origin);
+}
+
+function getVisitorKey(request: Request): string {
+  return `visitor:${request.headers.get('CF-Connecting-IP') ?? 'unidentified'}`;
+}
+
+function hasOnlyKeys(value: object, allowedKeys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowedKeys.includes(key));
+}
+
+async function readRequestBody(request: Request): Promise<string | null> {
+  if (request.body === null) {
+    return '';
+  }
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let body = '';
+  let byteLength = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      return body + decoder.decode();
+    }
+
+    byteLength += value.byteLength;
+
+    if (byteLength > MAX_REQUEST_BODY_BYTES) {
+      await reader.cancel();
+
+      return null;
+    }
+
+    body += decoder.decode(value, { stream: true });
+  }
 }
 
 function isNonEmptyString(value: unknown): value is string {

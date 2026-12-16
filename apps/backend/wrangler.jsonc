@@ -3,11 +3,11 @@
   "name": "chatbot-fisicamente-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-11",
+  "keep_vars": true,
   "observability": {
     "enabled": true,
   },
   "vars": {
-    "ALLOWED_ORIGIN": "*",
     "AI_PROVIDER": "groq",
     "GROQ_MAX_COMPLETION_TOKENS": "1024",
     "GROQ_MODEL": "llama-3.3-70b-versatile",
@@ -16,4 +16,28 @@
     "OPENAI_MODEL": "gpt-4.1-mini",
     "OPENAI_TEMPERATURE": "0.2",
   },
+  "ratelimits": [
+    {
+      "name": "REQUEST_RATE_LIMITER",
+      "namespace_id": "12001",
+      "simple": {
+        "limit": 10,
+        "period": 60,
+      },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PROVIDER_USAGE_LIMITER",
+        "class_name": "ProviderUsageLimiter",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ProviderUsageLimiter"],
+    },
+  ],
 }

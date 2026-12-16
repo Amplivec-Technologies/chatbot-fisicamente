@@ -93,7 +93,7 @@ permanecer exclusivamente en el backend.
 | Componente | Variable                       | Proposito                                    |
 | ---------- | ------------------------------ | -------------------------------------------- |
 | Frontend   | `VITE_API_URL`                 | URL base de la API                           |
-| Backend    | `ALLOWED_ORIGIN`               | Origen autorizado por CORS                   |
+| Backend    | `ALLOWED_ORIGIN`               | Origenes autorizados por CORS                |
 | Backend    | `AI_PROVIDER`                  | Proveedor activo (`groq` u `openai`)         |
 | Backend    | `GROQ_API_KEY`                 | Credencial privada de Groq                   |
 | Backend    | `GROQ_MODEL`                   | Modelo de Groq                               |
@@ -107,6 +107,30 @@ permanecer exclusivamente en el backend.
 `AI_PROVIDER` es obligatorio y admite exclusivamente `groq` u `openai`.
 Wrangler configura inicialmente `groq`; solo se requiere la clave y
 configuracion del proveedor seleccionado.
+
+`ALLOWED_ORIGIN` admite una lista separada por comas y no acepta `*`. Debe
+configurarse con los origenes reales del frontend antes de desplegar y cualquier
+valor remoto anterior, incluido `*`, debe reemplazarse. Wrangler usa `keep_vars`
+para conservar esa configuracion remota. Las claves `GROQ_API_KEY` y
+`OPENAI_API_KEY` se cargan como secretos de Cloudflare y no se incluyen en
+`wrangler.jsonc`.
+
+## Controles operativos
+
+El Worker aplica un limite aproximado de 10 solicitudes por visitante cada 60
+segundos mediante Rate Limiting de Cloudflare. En ausencia de cuentas, el
+visitante se identifica mediante `CF-Connecting-IP`; las solicitudes sin esa
+cabecera comparten un limite conservador.
+
+Un Durable Object aplica adicionalmente un limite global estricto por
+credencial: 30 solicitudes por minuto para Groq y 20 para OpenAI. De esta forma,
+la rotacion de direcciones no permite superar la politica operativa del
+proveedor activo.
+
+Cada solicitud admite hasta 64 KiB y mensajes de hasta 600 caracteres. El
+contexto mantiene sus limites propios y los proveedores reciben como maximo
+2048 tokens de salida para Groq o 1024 para OpenAI. Las solicitudes que superan
+estos limites se rechazan antes de invocar servicios externos.
 
 Los contratos pueden ampliarse a medida que se incorporen persistencia y otros
 servicios, manteniendo actualizados los archivos de ejemplo.

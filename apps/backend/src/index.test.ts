@@ -1,12 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AIProviderError } from './conversation';
 import { handleRequest, type ConversationProcessor, type Env } from './index';
 
+const rateLimit = vi.fn<RateLimit['limit']>();
+const providerUsageFetch = vi.fn<typeof fetch>();
+const providerUsageId = {} as DurableObjectId;
+const providerUsageNamespace = {
+  get: vi.fn(() => ({ fetch: providerUsageFetch })),
+  idFromName: vi.fn(() => providerUsageId),
+} as unknown as DurableObjectNamespace;
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
   AI_PROVIDER: 'groq',
   GROQ_API_KEY: 'test-api-key',
+  GROQ_MAX_COMPLETION_TOKENS: '1024',
   GROQ_MODEL: 'test-model',
+  PROVIDER_USAGE_LIMITER: providerUsageNamespace,
+  REQUEST_RATE_LIMITER: { limit: rateLimit },
 };
 const conversationRequest = {
   conversationId: 'conversation-1',
@@ -31,6 +42,15 @@ function createProcessor(): ConversationProcessor {
 }
 
 describe('handleRequest', () => {
+  beforeEach(() => {
+    rateLimit.mockReset().mockResolvedValue({ success: true });
+    providerUsageFetch
+      .mockReset()
+      .mockResolvedValue(Response.json({ success: true }));
+    vi.mocked(providerUsageNamespace.get).mockClear();
+    vi.mocked(providerUsageNamespace.idFromName).mockClear();
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -41,7 +61,7 @@ describe('handleRequest', () => {
       body: JSON.stringify(conversationRequest),
       headers: {
         'Content-Type': 'application/json',
-        Origin: env.ALLOWED_ORIGIN,
+        Origin: env.ALLOWED_ORIGIN!,
       },
       method: 'POST',
     });
@@ -59,7 +79,7 @@ describe('handleRequest', () => {
 
   it('handles CORS preflight requests', async () => {
     const request = new Request('https://api.example.com/', {
-      headers: { Origin: env.ALLOWED_ORIGIN },
+      headers: { Origin: env.ALLOWED_ORIGIN! },
       method: 'OPTIONS',
     });
 
@@ -71,6 +91,66 @@ describe('handleRequest', () => {
     );
     expect(response.headers.get('Access-Control-Allow-Headers')).toBe(
       'Content-Type',
+    );
+  });
+
+  it('rejects unauthorized origins before consuming resources', async () => {
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://attacker.example.com',
+      },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(rateLimit).toHaveBeenCalledOnce();
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when no authorized origin is configured', async () => {
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(
+      request,
+      { ...env, ALLOWED_ORIGIN: undefined },
+      processor,
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'security_configuration_invalid',
+        message: 'Request cannot be processed securely',
+      },
+    });
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('supports an explicit list of authorized origins', async () => {
+    const request = new Request('https://api.example.com/', {
+      headers: { Origin: 'https://app.example.com' },
+      method: 'OPTIONS',
+    });
+
+    const response = await handleRequest(request, {
+      ...env,
+      ALLOWED_ORIGIN: 'https://www.example.com, https://app.example.com',
+    });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://app.example.com',
     );
   });
 
@@ -164,6 +244,118 @@ describe('handleRequest', () => {
     expect(processor.process).not.toHaveBeenCalled();
   });
 
+  it('rejects oversized request bodies before parsing them', async () => {
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify({
+        ...conversationRequest,
+        unused: 'x'.repeat(66_000),
+      }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(413);
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('rejects attempts to override internal configuration', async () => {
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify({
+        ...conversationRequest,
+        model: 'expensive-model',
+        provider: 'openai',
+      }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(400);
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('limits requests using the Cloudflare visitor address', async () => {
+    rateLimit.mockResolvedValue({ success: false });
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: {
+        'CF-Connecting-IP': '203.0.113.10',
+        'Content-Type': 'application/json',
+      },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(rateLimit).toHaveBeenCalledWith({ key: 'visitor:203.0.113.10' });
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('applies a separate aggregate limit to the selected provider', async () => {
+    providerUsageFetch.mockResolvedValue(Response.json({ success: false }));
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(providerUsageNamespace.idFromName).toHaveBeenCalledWith('groq');
+    expect(providerUsageFetch).toHaveBeenCalledWith(
+      'https://provider-usage.internal/groq',
+      { method: 'POST' },
+    );
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the rate limiting control is unavailable', async () => {
+    rateLimit.mockRejectedValue(new Error('binding unavailable'));
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(503);
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the provider usage control is unavailable', async () => {
+    providerUsageFetch.mockRejectedValue(new Error('binding unavailable'));
+    const processor = createProcessor();
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'security_control_unavailable',
+        message: 'Request cannot be processed securely',
+      },
+    });
+    expect(processor.process).not.toHaveBeenCalled();
+  });
+
   it('requires a JSON content type', async () => {
     const request = new Request('https://api.example.com/', {
       body: 'Hello',
@@ -207,11 +399,44 @@ describe('handleRequest', () => {
     });
   });
 
+  it('rejects exhausted provider limits without exposing provider details', async () => {
+    const processor: ConversationProcessor = {
+      process: vi
+        .fn()
+        .mockRejectedValue(
+          new AIProviderError(
+            'quota_exceeded',
+            'Organization billing limit for secret account',
+            { provider: 'openai', retryable: false, status: 429 },
+          ),
+        ),
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+    const responseBody = await response.json();
+
+    expect(response.status).toBe(429);
+    expect(responseBody).toEqual({
+      error: {
+        code: 'provider_limit_exceeded',
+        message: 'The provider consumption limit was reached',
+      },
+    });
+    expect(JSON.stringify(responseBody)).not.toContain('secret account');
+  });
+
   it('does not expose provider configuration values in HTTP errors', async () => {
     const invalidEnv: Env = {
       ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
       AI_PROVIDER: 'openai',
       OPENAI_API_KEY: 'secret-openai-key',
+      PROVIDER_USAGE_LIMITER: env.PROVIDER_USAGE_LIMITER,
+      REQUEST_RATE_LIMITER: env.REQUEST_RATE_LIMITER,
     };
     const request = new Request('https://api.example.com/', {
       body: JSON.stringify(conversationRequest),
@@ -230,6 +455,7 @@ describe('handleRequest', () => {
       },
     });
     expect(JSON.stringify(body)).not.toContain('secret-openai-key');
+    expect(providerUsageFetch).not.toHaveBeenCalled();
   });
 
   it('processes a request through the configured Groq provider', async () => {
@@ -276,7 +502,10 @@ describe('handleRequest', () => {
       ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
       AI_PROVIDER: 'openai',
       OPENAI_API_KEY: 'openai-test-key',
+      OPENAI_MAX_COMPLETION_TOKENS: '1024',
       OPENAI_MODEL: 'openai-test-model',
+      PROVIDER_USAGE_LIMITER: env.PROVIDER_USAGE_LIMITER,
+      REQUEST_RATE_LIMITER: env.REQUEST_RATE_LIMITER,
     };
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

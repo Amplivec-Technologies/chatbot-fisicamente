@@ -105,6 +105,7 @@ describe('createAIProvider', () => {
       createAIProvider({
         AI_PROVIDER: 'groq',
         GROQ_API_KEY: 'groq-key',
+        GROQ_MAX_COMPLETION_TOKENS: '1024',
         GROQ_MODEL: 'groq-model',
       }),
     ).not.toThrow();
@@ -115,6 +116,7 @@ describe('createAIProvider', () => {
       createAIProvider({
         AI_PROVIDER: 'groq',
         GROQ_API_KEY: 'groq-key',
+        GROQ_MAX_COMPLETION_TOKENS: '1024',
         GROQ_MODEL: 'groq-model',
         GROQ_TEMPERATURE: 'not-a-number',
       }),
@@ -127,6 +129,32 @@ describe('createAIProvider', () => {
         OPENAI_MAX_COMPLETION_TOKENS: '0',
         OPENAI_MODEL: 'openai-model',
       }),
-    ).toThrow('maxCompletionTokens must be a positive integer');
+    ).toThrow(
+      'OPENAI_MAX_COMPLETION_TOKENS must be an integer between 1 and 1024',
+    );
+  });
+
+  it('rejects generation limits above each provider policy', () => {
+    expect(() =>
+      createAIProvider({
+        AI_PROVIDER: 'groq',
+        GROQ_API_KEY: 'groq-key',
+        GROQ_MAX_COMPLETION_TOKENS: '2049',
+        GROQ_MODEL: 'groq-model',
+      }),
+    ).toThrow(
+      'GROQ_MAX_COMPLETION_TOKENS must be an integer between 1 and 2048',
+    );
+
+    expect(() =>
+      createAIProvider({
+        AI_PROVIDER: 'openai',
+        OPENAI_API_KEY: 'openai-key',
+        OPENAI_MAX_COMPLETION_TOKENS: '1025',
+        OPENAI_MODEL: 'openai-model',
+      }),
+    ).toThrow(
+      'OPENAI_MAX_COMPLETION_TOKENS must be an integer between 1 and 1024',
+    );
   });
 });
