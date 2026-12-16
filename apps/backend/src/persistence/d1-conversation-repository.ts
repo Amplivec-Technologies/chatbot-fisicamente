@@ -2,13 +2,17 @@ import type {
   Conversation,
   ConversationMessage,
   ConversationRepository,
+  ConversationRequestFailure,
+  ConversationRequestStart,
+  ConversationResponse,
+  KnowledgeResource,
+  RecordedConversationRequest,
 } from '../conversation';
 
-interface ConversationRow {
+interface MetadataRow {
   conversation_id: string;
   input_tokens: number;
   instruction_version: string;
-  last_request_id: string;
   output_tokens: number;
   provider_model: string;
   provider_name: string;
@@ -16,9 +20,18 @@ interface ConversationRow {
   total_tokens: number;
 }
 
-interface MessageRow {
-  content: string;
-  role: ConversationMessage['role'];
+interface ConversationRow extends MetadataRow {
+  last_request_id: string;
+  messages_json: string;
+}
+
+const PROCESSING_LEASE_MILLISECONDS = 120_000;
+
+interface RequestRow extends MetadataRow {
+  assistant_content: string | null;
+  recorded_at: string;
+  request_id: string;
+  status: 'completed' | 'failed' | 'processing';
 }
 
 export class D1ConversationRepository implements ConversationRepository {
@@ -42,11 +55,29 @@ export class D1ConversationRepository implements ConversationRepository {
           requests.provider_model,
           requests.input_tokens,
           requests.output_tokens,
-          requests.total_tokens
+          requests.total_tokens,
+          COALESCE((
+            SELECT json_group_array(json_object(
+              'role', ordered_messages.role,
+              'content', ordered_messages.content
+            ))
+            FROM (
+              SELECT messages.role, messages.content
+              FROM messages
+              LEFT JOIN requests AS message_requests
+                ON message_requests.id = messages.request_id
+              WHERE
+                messages.conversation_id = conversations.id AND
+                (messages.request_id IS NULL OR
+                  message_requests.status = 'completed')
+              ORDER BY messages.sequence
+            ) AS ordered_messages
+          ), '[]') AS messages_json
         FROM conversations
         INNER JOIN requests
           ON requests.id = conversations.last_request_id
           AND requests.conversation_id = conversations.id
+          AND requests.status = 'completed'
         WHERE conversations.id = ?`,
       )
       .bind(conversationId)
@@ -56,94 +87,263 @@ export class D1ConversationRepository implements ConversationRepository {
       return null;
     }
 
-    const { results: messages } = await this.#database
+    return toConversation(conversation);
+  }
+
+  async findRequest(
+    lookup: Pick<
+      ConversationRequestStart,
+      'conversationId' | 'message' | 'requestId' | 'sessionId'
+    >,
+  ): Promise<RecordedConversationRequest | null> {
+    const recorded = await this.#database
       .prepare(
-        `SELECT role, content
-        FROM messages
-        WHERE conversation_id = ?
-        ORDER BY sequence`,
+        `SELECT
+          requests.id AS request_id,
+          requests.status,
+          requests.conversation_id,
+          requests.session_id,
+          requests.instruction_version,
+          requests.provider_name,
+          requests.provider_model,
+          requests.input_tokens,
+          requests.output_tokens,
+          requests.total_tokens,
+          requests.recorded_at,
+          messages.content AS assistant_content
+        FROM requests
+        LEFT JOIN messages
+          ON messages.request_id = requests.id AND messages.role = 'assistant'
+        INNER JOIN messages AS user_message
+          ON user_message.request_id = requests.id AND user_message.role = 'user'
+        WHERE
+          requests.id = ? AND requests.conversation_id = ? AND
+          requests.session_id = ? AND user_message.content = ?`,
       )
-      .bind(conversationId)
-      .all<MessageRow>();
+      .bind(
+        lookup.requestId,
+        lookup.conversationId,
+        lookup.sessionId,
+        lookup.message,
+      )
+      .first<RequestRow>();
+
+    if (recorded === null) {
+      return null;
+    }
+
+    if (
+      recorded.status === 'processing' &&
+      Date.parse(recorded.recorded_at) <=
+        this.#now().getTime() - PROCESSING_LEASE_MILLISECONDS
+    ) {
+      await this.failRequest({
+        code: 'processing_timeout',
+        requestId: recorded.request_id,
+        retryable: true,
+        source: 'conversation',
+      });
+
+      return { status: 'failed' };
+    }
+
+    if (recorded.status !== 'completed') {
+      return { status: recorded.status };
+    }
+
+    if (recorded.assistant_content === null) {
+      throw new Error('Completed request has no assistant message');
+    }
 
     return {
-      conversationId: conversation.conversation_id,
-      lastRequestId: conversation.last_request_id,
-      messages,
-      metadata: {
-        instructionVersion: conversation.instruction_version,
-        provider: {
-          model: conversation.provider_model,
-          name: conversation.provider_name,
-        },
-        tokenUsage: {
-          input: conversation.input_tokens,
-          output: conversation.output_tokens,
-          total: conversation.total_tokens,
-        },
-      },
-      sessionId: conversation.session_id,
+      response: toResponse(recorded, recorded.assistant_content),
+      status: 'completed',
     };
   }
 
-  async save(conversation: Conversation): Promise<void> {
-    assertCompletedConversation(conversation);
-
+  async startRequest(request: ConversationRequestStart): Promise<boolean> {
     const recordedAt = this.#now().toISOString();
-    const { conversationId, lastRequestId, metadata, sessionId } = conversation;
-    const messages = conversation.messages.map((message, sequence) => ({
-      ...message,
-      requestId:
-        sequence >= conversation.messages.length - 2 ? lastRequestId : null,
-      sequence,
-    }));
+    const staleBefore = new Date(
+      this.#now().getTime() - PROCESSING_LEASE_MILLISECONDS,
+    ).toISOString();
 
-    await this.#database.batch([
-      this.#database
-        .prepare(
-          `INSERT INTO sessions (id, created_at, last_seen_at)
+    await this.#database
+      .prepare(
+        `UPDATE requests SET
+          status = 'failed', error_code = 'processing_timeout',
+          error_source = 'conversation', error_retryable = 1,
+          finished_at = ?
+        WHERE
+          conversation_id = ? AND status = 'processing' AND recorded_at <= ?`,
+      )
+      .bind(recordedAt, request.conversationId, staleBefore)
+      .run();
+
+    let results: D1Result[];
+
+    try {
+      results = await this.#database.batch([
+        this.#database
+          .prepare(
+            `INSERT INTO sessions (id, created_at, last_seen_at)
           VALUES (?, ?, ?)
           ON CONFLICT (id) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
-        )
-        .bind(sessionId, recordedAt, recordedAt),
-      this.#database
-        .prepare(
-          `INSERT INTO conversations (
+          )
+          .bind(request.sessionId, recordedAt, recordedAt),
+        this.#database
+          .prepare(
+            `INSERT INTO conversations (
             id, session_id, last_request_id, created_at, updated_at
           ) VALUES (?, ?, NULL, ?, ?)
           ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at
           WHERE conversations.session_id = excluded.session_id`,
-        )
-        .bind(conversationId, sessionId, recordedAt, recordedAt),
+          )
+          .bind(
+            request.conversationId,
+            request.sessionId,
+            recordedAt,
+            recordedAt,
+          ),
+        this.#database
+          .prepare(
+            `INSERT INTO requests (
+              id, conversation_id, session_id, instruction_version,
+              provider_name, provider_model, input_tokens, output_tokens,
+              total_tokens, recorded_at, status
+            )
+            SELECT ?, ?, ?, ?, '', '', 0, 0, 0, ?, 'processing'
+            WHERE NOT EXISTS (
+              SELECT 1 FROM requests
+              WHERE conversation_id = ? AND status = 'processing'
+            )
+            ON CONFLICT (id) DO NOTHING`,
+          )
+          .bind(
+            request.requestId,
+            request.conversationId,
+            request.sessionId,
+            request.instructionVersion,
+            recordedAt,
+            request.conversationId,
+          ),
+        this.#database
+          .prepare(
+            `INSERT INTO messages (
+              conversation_id, request_id, sequence, role, content, recorded_at
+            )
+            SELECT
+              ?, NULL, CAST(key AS INTEGER),
+              json_extract(value, '$.role'),
+              json_extract(value, '$.content'), ?
+            FROM json_each(?)
+            WHERE
+              EXISTS (
+                SELECT 1 FROM requests
+                WHERE id = ? AND conversation_id = ? AND status = 'processing'
+              ) AND
+              NOT EXISTS (
+                SELECT 1 FROM messages WHERE conversation_id = ?
+              )`,
+          )
+          .bind(
+            request.conversationId,
+            recordedAt,
+            JSON.stringify(request.messages),
+            request.requestId,
+            request.conversationId,
+            request.conversationId,
+          ),
+        this.#database
+          .prepare(
+            `INSERT INTO messages (
+            conversation_id, request_id, sequence, role, content, recorded_at
+          )
+          SELECT
+            ?, ?,
+            COALESCE((SELECT max(sequence) + 1 FROM messages WHERE conversation_id = ?), 0),
+            'user', ?, ?
+          WHERE
+            EXISTS (
+              SELECT 1 FROM requests
+              WHERE id = ? AND conversation_id = ? AND status = 'processing'
+            ) AND
+            NOT EXISTS (
+              SELECT 1 FROM messages WHERE request_id = ? AND role = 'user'
+            )`,
+          )
+          .bind(
+            request.conversationId,
+            request.requestId,
+            request.conversationId,
+            request.message,
+            recordedAt,
+            request.requestId,
+            request.conversationId,
+            request.requestId,
+          ),
+      ]);
+    } catch (error) {
+      throw error;
+    }
+
+    if (results[2]?.meta.changes === 1) {
+      return true;
+    }
+
+    await this.#database.batch([
       this.#database
         .prepare(
-          `INSERT INTO requests (
-            id, conversation_id, session_id, instruction_version,
-            provider_name, provider_model, input_tokens, output_tokens,
-            total_tokens, recorded_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (id) DO UPDATE SET input_tokens = CASE WHEN
-            requests.conversation_id = excluded.conversation_id AND
-            requests.session_id = excluded.session_id AND
-            requests.instruction_version = excluded.instruction_version AND
-            requests.provider_name = excluded.provider_name AND
-            requests.provider_model = excluded.provider_model AND
-            requests.input_tokens = excluded.input_tokens AND
-            requests.output_tokens = excluded.output_tokens AND
-            requests.total_tokens = excluded.total_tokens
-          THEN requests.input_tokens ELSE -1 END`,
+          `DELETE FROM conversations
+          WHERE id = ? AND last_request_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM requests WHERE conversation_id = conversations.id
+          )`,
+        )
+        .bind(request.conversationId),
+      this.#database
+        .prepare(
+          `DELETE FROM sessions
+          WHERE id = ? AND NOT EXISTS (
+            SELECT 1 FROM conversations WHERE session_id = sessions.id
+          )`,
+        )
+        .bind(request.sessionId),
+    ]);
+
+    return false;
+  }
+
+  async completeRequest(
+    conversation: Conversation,
+    knowledge: readonly KnowledgeResource[],
+  ): Promise<void> {
+    assertCompletedConversation(conversation);
+
+    const recordedAt = this.#now().toISOString();
+    const { conversationId, lastRequestId, metadata, sessionId } = conversation;
+    const assistantMessage = conversation.messages.at(-1)!;
+    const results = await this.#database.batch([
+      this.#database
+        .prepare(
+          `UPDATE requests SET
+            provider_name = ?, provider_model = ?, input_tokens = ?,
+            output_tokens = ?, total_tokens = ?, status = 'completed',
+            error_code = NULL, error_source = NULL, error_retryable = NULL,
+            finished_at = ?
+          WHERE
+            id = ? AND conversation_id = ? AND session_id = ? AND
+            instruction_version = ? AND status = 'processing'`,
         )
         .bind(
-          lastRequestId,
-          conversationId,
-          sessionId,
-          metadata.instructionVersion,
           metadata.provider.name,
           metadata.provider.model,
           metadata.tokenUsage.input,
           metadata.tokenUsage.output,
           metadata.tokenUsage.total,
           recordedAt,
+          lastRequestId,
+          conversationId,
+          sessionId,
+          metadata.instructionVersion,
         ),
       this.#database
         .prepare(
@@ -151,60 +351,145 @@ export class D1ConversationRepository implements ConversationRepository {
             conversation_id, request_id, sequence, role, content, recorded_at
           )
           SELECT
-            ?,
-            json_extract(value, '$.requestId'),
-            CAST(json_extract(value, '$.sequence') AS INTEGER),
-            json_extract(value, '$.role'),
-            json_extract(value, '$.content'),
-            ?
-          FROM json_each(?)
-          WHERE true
-          ON CONFLICT (conversation_id, sequence) DO UPDATE SET
-            sequence = CASE WHEN
-              messages.role = excluded.role AND
-              messages.content = excluded.content AND
-              (excluded.request_id IS NULL OR
-                messages.request_id = excluded.request_id)
-            THEN messages.sequence ELSE -1 END`,
+            ?, ?,
+            COALESCE((SELECT max(sequence) + 1 FROM messages WHERE conversation_id = ?), 0),
+            'assistant', ?, ?
+          WHERE EXISTS (
+            SELECT 1 FROM requests
+            WHERE id = ? AND conversation_id = ? AND status = 'completed'
+          )`,
         )
-        .bind(conversationId, recordedAt, JSON.stringify(messages)),
+        .bind(
+          conversationId,
+          lastRequestId,
+          conversationId,
+          assistantMessage.content,
+          recordedAt,
+          lastRequestId,
+          conversationId,
+        ),
       this.#database
         .prepare(
-          `UPDATE conversations
-          SET
-            last_request_id = CASE WHEN
-              last_request_id IS NULL OR
-              last_request_id = ? OR
-              COALESCE((
-                SELECT max(sequence)
-                FROM messages
-                WHERE
-                  conversation_id = conversations.id AND
-                  request_id = conversations.last_request_id
-              ), -1) = ?
-            THEN ? ELSE '' END,
-            updated_at = ?
-          WHERE id = ? AND session_id = ?`,
+          `INSERT INTO request_knowledge_resources (
+            request_id, position, resource_id, metadata_json
+          )
+          SELECT
+            ?,
+            CAST(json_extract(value, '$.position') AS INTEGER),
+            json_extract(value, '$.resourceId'),
+            json_extract(value, '$.metadataJson')
+          FROM json_each(?)
+          WHERE EXISTS (
+            SELECT 1 FROM requests
+            WHERE id = ? AND conversation_id = ? AND status = 'completed'
+          )
+          ON CONFLICT (request_id, position) DO NOTHING`,
         )
         .bind(
           lastRequestId,
-          messages.length - 3,
+          JSON.stringify(
+            knowledge.map((resource, position) => ({
+              metadataJson:
+                resource.metadata?.version === undefined
+                  ? null
+                  : JSON.stringify({ version: resource.metadata.version }),
+              position,
+              resourceId: resource.id,
+            })),
+          ),
+          lastRequestId,
+          conversationId,
+        ),
+      this.#database
+        .prepare(
+          `UPDATE conversations
+          SET last_request_id = ?, updated_at = ?
+          WHERE
+            id = ? AND session_id = ? AND
+            EXISTS (
+              SELECT 1 FROM requests
+              WHERE id = ? AND conversation_id = ? AND status = 'completed'
+            )`,
+        )
+        .bind(
           lastRequestId,
           recordedAt,
           conversationId,
           sessionId,
+          lastRequestId,
+          conversationId,
         ),
     ]);
+
+    if (results[0]?.meta.changes !== 1 || results[3]?.meta.changes !== 1) {
+      throw new Error('Conversation request could not be completed');
+    }
+  }
+
+  async failRequest(failure: ConversationRequestFailure): Promise<void> {
+    const recordedAt = this.#now().toISOString();
+    const result = await this.#database
+      .prepare(
+        `UPDATE requests SET
+          status = 'failed', error_code = ?, error_source = ?,
+          error_retryable = ?, finished_at = ?
+        WHERE id = ? AND status = 'processing'`,
+      )
+      .bind(
+        failure.code,
+        failure.source,
+        failure.retryable ? 1 : 0,
+        recordedAt,
+        failure.requestId,
+      )
+      .run();
+
+    if (result.meta.changes !== 1) {
+      throw new Error('Conversation request failure could not be recorded');
+    }
   }
 }
 
-function assertCompletedConversation(conversation: Conversation): void {
-  const { messages } = conversation;
+function toConversation(row: ConversationRow): Conversation {
+  return {
+    conversationId: row.conversation_id,
+    lastRequestId: row.last_request_id,
+    messages: JSON.parse(row.messages_json) as ConversationMessage[],
+    metadata: toMetadata(row),
+    sessionId: row.session_id,
+  };
+}
 
+function toResponse(
+  row: RequestRow,
+  assistantContent: string,
+): ConversationResponse {
+  return {
+    conversationId: row.conversation_id,
+    message: { content: assistantContent, role: 'assistant' },
+    metadata: toMetadata(row),
+    requestId: row.request_id,
+    sessionId: row.session_id,
+  };
+}
+
+function toMetadata(row: MetadataRow): Conversation['metadata'] {
+  return {
+    instructionVersion: row.instruction_version,
+    provider: { model: row.provider_model, name: row.provider_name },
+    tokenUsage: {
+      input: row.input_tokens,
+      output: row.output_tokens,
+      total: row.total_tokens,
+    },
+  };
+}
+
+function assertCompletedConversation(conversation: Conversation): void {
   if (
-    messages.length < 2 ||
-    messages.at(-2)?.role !== 'user' ||
-    messages.at(-1)?.role !== 'assistant'
+    conversation.messages.length < 2 ||
+    conversation.messages.at(-2)?.role !== 'user' ||
+    conversation.messages.at(-1)?.role !== 'assistant'
   ) {
     throw new TypeError(
       'A persisted request must end with a user and assistant message',

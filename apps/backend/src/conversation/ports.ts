@@ -1,6 +1,7 @@
 import type {
   Conversation,
   ConversationMessage,
+  ConversationResponse,
   KnowledgeResource,
   ProviderMetadata,
   SystemInstructions,
@@ -27,9 +28,40 @@ export interface AIProvider {
 }
 
 export interface ConversationRepository {
+  completeRequest(
+    conversation: Conversation,
+    knowledge: readonly KnowledgeResource[],
+  ): Promise<void>;
+  failRequest(failure: ConversationRequestFailure): Promise<void>;
   findById(conversationId: string): Promise<Conversation | null>;
-  save(conversation: Conversation): Promise<void>;
+  findRequest(
+    request: Pick<
+      ConversationRequestStart,
+      'conversationId' | 'message' | 'requestId' | 'sessionId'
+    >,
+  ): Promise<RecordedConversationRequest | null>;
+  startRequest(request: ConversationRequestStart): Promise<boolean>;
 }
+
+export interface ConversationRequestStart {
+  conversationId: string;
+  instructionVersion: string;
+  message: string;
+  messages: readonly ConversationMessage[];
+  requestId: string;
+  sessionId: string;
+}
+
+export interface ConversationRequestFailure {
+  code: string;
+  requestId: string;
+  retryable: boolean;
+  source: string;
+}
+
+export type RecordedConversationRequest =
+  | { status: 'completed'; response: ConversationResponse }
+  | { status: 'failed' | 'processing' };
 
 export interface KnowledgeRequest {
   conversationId: string;

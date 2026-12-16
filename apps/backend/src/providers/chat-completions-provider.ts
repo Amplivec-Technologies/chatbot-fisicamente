@@ -35,6 +35,8 @@ interface ChatCompletionResponse {
   };
 }
 
+const PROVIDER_TIMEOUT_MILLISECONDS = 90_000;
+
 export class ChatCompletionsProvider implements AIProvider {
   readonly #apiKey: string;
   readonly #endpoint: string;
@@ -84,6 +86,7 @@ export class ChatCompletionsProvider implements AIProvider {
           'Content-Type': 'application/json',
         },
         method: 'POST',
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MILLISECONDS),
       });
     } catch (error) {
       throw new AIProviderError(

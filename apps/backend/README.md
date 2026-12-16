@@ -77,8 +77,17 @@ npm run db:migrate:remote --workspace @fisicamente/backend
 ```
 
 `D1ConversationRepository` implementa el contrato `ConversationRepository`. Sus
-escrituras son atomicas e idempotentes por `requestId`; reutilizar identificadores
-con contenido o metadatos diferentes produce un error de integridad.
+escrituras son atomicas e idempotentes por `requestId`, conversacion, sesion y
+mensaje. Un reintento completado devuelve la respuesta registrada sin volver a
+invocar al proveedor; una solicitud en proceso, fallida o incompatible devuelve
+un conflicto.
+
+Cada solicitud registra el mensaje del usuario antes de invocar servicios
+externos y luego queda marcada como completada o fallida. Las respuestas,
+timestamps, proveedor, modelo, tokens y version de instrucciones se conservan en
+D1. De los recursos de conocimiento solo se almacenan identificadores, orden y
+metadatos de version; su contenido no se duplica. Los errores se reducen a codigo,
+origen y condicion de reintento para evitar persistir causas o credenciales.
 
 ## Verificacion
 

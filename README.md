@@ -141,6 +141,11 @@ indices de consulta. El adaptador `D1ConversationRepository` mantiene la
 persistencia separada del servicio de conversacion y previene registros
 duplicados o inconsistentes.
 
+El servicio registra el ciclo de cada solicitud, incluyendo mensajes, tiempos,
+proveedor, modelo, tokens, version de instrucciones, referencias de conocimiento
+y errores sanitizados. Los reintentos completados reutilizan la respuesta
+persistida y no generan una segunda llamada al proveedor.
+
 El entorno local se prepara con:
 
 ```sh

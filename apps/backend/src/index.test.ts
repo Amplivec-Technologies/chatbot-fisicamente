@@ -1,7 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AIProviderError } from './conversation';
+import {
+  AIProviderError,
+  ConversationRequestConflictError,
+} from './conversation';
 import { handleRequest, type ConversationProcessor, type Env } from './index';
+
+const repositoryMocks = vi.hoisted(() => ({
+  completeRequest: vi.fn(),
+  failRequest: vi.fn(),
+  findById: vi.fn(),
+  findRequest: vi.fn(),
+  startRequest: vi.fn(),
+}));
+
+vi.mock('./persistence', () => ({
+  D1ConversationRepository: class {
+    completeRequest = repositoryMocks.completeRequest;
+    failRequest = repositoryMocks.failRequest;
+    findById = repositoryMocks.findById;
+    findRequest = repositoryMocks.findRequest;
+    startRequest = repositoryMocks.startRequest;
+  },
+}));
 
 const rateLimit = vi.fn<RateLimit['limit']>();
 const providerUsageFetch = vi.fn<typeof fetch>();
@@ -50,6 +71,11 @@ describe('handleRequest', () => {
       .mockResolvedValue(Response.json({ success: true }));
     vi.mocked(providerUsageNamespace.get).mockClear();
     vi.mocked(providerUsageNamespace.idFromName).mockClear();
+    repositoryMocks.completeRequest.mockReset().mockResolvedValue(undefined);
+    repositoryMocks.failRequest.mockReset().mockResolvedValue(undefined);
+    repositoryMocks.findById.mockReset().mockResolvedValue(null);
+    repositoryMocks.findRequest.mockReset().mockResolvedValue(null);
+    repositoryMocks.startRequest.mockReset().mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -76,6 +102,24 @@ describe('handleRequest', () => {
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
       env.ALLOWED_ORIGIN,
     );
+  });
+
+  it('replays a persisted response without consuming provider allowance', async () => {
+    repositoryMocks.findRequest.mockResolvedValue({
+      response: conversationResponse,
+      status: 'completed',
+    });
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(conversationResponse);
+    expect(providerUsageFetch).not.toHaveBeenCalled();
   });
 
   it('handles CORS preflight requests', async () => {
@@ -302,14 +346,13 @@ describe('handleRequest', () => {
 
   it('applies a separate aggregate limit to the selected provider', async () => {
     providerUsageFetch.mockResolvedValue(Response.json({ success: false }));
-    const processor = createProcessor();
     const request = new Request('https://api.example.com/', {
       body: JSON.stringify(conversationRequest),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     });
 
-    const response = await handleRequest(request, env, processor);
+    const response = await handleRequest(request, env);
 
     expect(response.status).toBe(429);
     expect(response.headers.get('Retry-After')).toBe('60');
@@ -318,7 +361,12 @@ describe('handleRequest', () => {
       'https://provider-usage.internal/groq',
       { method: 'POST' },
     );
-    expect(processor.process).not.toHaveBeenCalled();
+    expect(repositoryMocks.failRequest).toHaveBeenCalledWith({
+      code: 'rate_limit',
+      requestId: conversationRequest.requestId,
+      retryable: true,
+      source: 'provider_usage_control',
+    });
   });
 
   it('fails closed when the rate limiting control is unavailable', async () => {
@@ -338,14 +386,13 @@ describe('handleRequest', () => {
 
   it('fails closed when the provider usage control is unavailable', async () => {
     providerUsageFetch.mockRejectedValue(new Error('binding unavailable'));
-    const processor = createProcessor();
     const request = new Request('https://api.example.com/', {
       body: JSON.stringify(conversationRequest),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     });
 
-    const response = await handleRequest(request, env, processor);
+    const response = await handleRequest(request, env);
 
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
@@ -354,7 +401,12 @@ describe('handleRequest', () => {
         message: 'Request cannot be processed securely',
       },
     });
-    expect(processor.process).not.toHaveBeenCalled();
+    expect(repositoryMocks.failRequest).toHaveBeenCalledWith({
+      code: 'unavailable',
+      requestId: conversationRequest.requestId,
+      retryable: true,
+      source: 'provider_usage_control',
+    });
   });
 
   it('requires a JSON content type', async () => {
@@ -396,6 +448,29 @@ describe('handleRequest', () => {
       error: {
         code: 'conversation_failed',
         message: 'The conversation could not be processed',
+      },
+    });
+  });
+
+  it('reports a conflict for a request identifier already in use', async () => {
+    const processor: ConversationProcessor = {
+      process: vi
+        .fn()
+        .mockRejectedValue(new ConversationRequestConflictError('processing')),
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'request_already_processed',
+        message: 'The request identifier has already been used',
       },
     });
   });

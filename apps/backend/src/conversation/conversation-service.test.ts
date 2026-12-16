@@ -9,13 +9,17 @@ import {
   MAX_PROVIDER_CONTEXT_CHARACTERS,
   MAX_PROVIDER_CONTEXT_MESSAGES,
 } from './contracts';
-import { ConversationService } from './conversation-service';
+import {
+  ConversationRequestConflictError,
+  ConversationService,
+} from './conversation-service';
 import type {
   AIGenerationResponse,
   AIProvider,
   ConversationRepository,
   KnowledgeSource,
 } from './ports';
+import { AIProviderError } from './provider-error';
 
 const request: ConversationRequest = {
   conversationId: 'conversation-1',
@@ -43,6 +47,19 @@ function createProvider() {
   };
 }
 
+function createRepository(
+  overrides: Partial<ConversationRepository> = {},
+): ConversationRepository {
+  return {
+    completeRequest: vi.fn().mockResolvedValue(undefined),
+    failRequest: vi.fn().mockResolvedValue(undefined),
+    findById: vi.fn().mockResolvedValue(null),
+    findRequest: vi.fn().mockResolvedValue(null),
+    startRequest: vi.fn().mockResolvedValue(true),
+    ...overrides,
+  };
+}
+
 describe('ConversationService', () => {
   it('composes context, instructions, and knowledge for the provider', async () => {
     const provider = createProvider();
@@ -61,6 +78,7 @@ describe('ConversationService', () => {
     const secondSource: KnowledgeSource = {
       retrieve: vi.fn().mockResolvedValue([secondResource]),
     };
+    const repository = createRepository();
 
     const service = new ConversationService({
       instructions: {
@@ -69,6 +87,7 @@ describe('ConversationService', () => {
       },
       knowledgeSources: [firstSource, secondSource],
       provider,
+      repository,
     });
 
     const response = await service.process({
@@ -107,15 +126,18 @@ describe('ConversationService', () => {
       requestId: request.requestId,
       sessionId: request.sessionId,
     });
+    expect(repository.completeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ lastRequestId: request.requestId }),
+      [firstResource, secondResource],
+    );
   });
 
   it('loads omitted context and persists the completed conversation', async () => {
     const provider = createProvider();
     const storedConversation = createStoredConversation();
-    const repository: ConversationRepository = {
+    const repository = createRepository({
       findById: vi.fn().mockResolvedValue(storedConversation),
-      save: vi.fn().mockResolvedValue(undefined),
-    };
+    });
 
     const service = new ConversationService({
       instructions: { content: 'Be concise.', version: 'v2' },
@@ -125,30 +147,118 @@ describe('ConversationService', () => {
 
     await service.process(request);
 
-    expect(repository.findById).toHaveBeenCalledWith(request.conversationId);
-    expect(repository.save).toHaveBeenCalledWith({
+    expect(repository.startRequest).toHaveBeenCalledWith({
       conversationId: request.conversationId,
-      lastRequestId: request.requestId,
-      messages: [
-        ...storedConversation.messages,
-        { content: request.message, role: 'user' },
-        { content: generation.content, role: 'assistant' },
-      ],
+      instructionVersion: 'v2',
+      message: request.message,
+      messages: [],
+      requestId: request.requestId,
+      sessionId: request.sessionId,
+    });
+    expect(repository.findById).toHaveBeenCalledWith(request.conversationId);
+    expect(repository.completeRequest).toHaveBeenCalledWith(
+      {
+        conversationId: request.conversationId,
+        lastRequestId: request.requestId,
+        messages: [
+          ...storedConversation.messages,
+          { content: request.message, role: 'user' },
+          { content: generation.content, role: 'assistant' },
+        ],
+        metadata: {
+          instructionVersion: 'v2',
+          provider: generation.provider,
+          tokenUsage: generation.tokenUsage,
+        },
+        sessionId: request.sessionId,
+      },
+      [],
+    );
+  });
+
+  it('replays a completed request without invoking the provider', async () => {
+    const provider = createProvider();
+    const response = {
+      conversationId: request.conversationId,
+      message: { content: generation.content, role: 'assistant' as const },
       metadata: {
         instructionVersion: 'v2',
         provider: generation.provider,
         tokenUsage: generation.tokenUsage,
       },
+      requestId: request.requestId,
       sessionId: request.sessionId,
+    };
+    const repository = createRepository({
+      findRequest: vi.fn().mockResolvedValue({
+        response,
+        status: 'completed',
+      }),
     });
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+      repository,
+    });
+
+    await expect(service.process(request)).resolves.toEqual(response);
+    expect(provider.generate).not.toHaveBeenCalled();
+    expect(repository.startRequest).not.toHaveBeenCalled();
+  });
+
+  it.each(['processing', 'failed'] as const)(
+    'rejects a request already recorded as %s',
+    async (status) => {
+      const provider = createProvider();
+      const repository = createRepository({
+        findRequest: vi.fn().mockResolvedValue({ status }),
+      });
+      const service = new ConversationService({
+        instructions: { content: 'Be concise.', version: 'v2' },
+        provider,
+        repository,
+      });
+
+      await expect(service.process(request)).rejects.toMatchObject({
+        status,
+      } satisfies Partial<ConversationRequestConflictError>);
+      expect(provider.generate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('records provider error metadata without its sensitive message', async () => {
+    const providerError = new AIProviderError(
+      'network',
+      'Sensitive upstream detail',
+      { provider: 'groq', retryable: true },
+    );
+    const provider: AIProvider = {
+      generate: vi.fn().mockRejectedValue(providerError),
+    };
+    const repository = createRepository();
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+      repository,
+    });
+
+    await expect(service.process(request)).rejects.toBe(providerError);
+    expect(repository.failRequest).toHaveBeenCalledWith({
+      code: 'network',
+      requestId: request.requestId,
+      retryable: true,
+      source: 'groq',
+    });
+    expect(
+      JSON.stringify(vi.mocked(repository.failRequest).mock.calls),
+    ).not.toContain('Sensitive upstream detail');
   });
 
   it('uses stored history as the authoritative context when available', async () => {
     const provider = createProvider();
-    const repository: ConversationRepository = {
+    const repository = createRepository({
       findById: vi.fn().mockResolvedValue(createStoredConversation()),
-      save: vi.fn().mockResolvedValue(undefined),
-    };
+    });
 
     const service = new ConversationService({
       instructions: { content: 'Be concise.', version: 'v2' },
@@ -176,14 +286,11 @@ describe('ConversationService', () => {
     );
   });
 
-  it('does not persist a conversation when generation fails', async () => {
+  it('records a safe failure when generation fails', async () => {
     const provider: AIProvider = {
       generate: vi.fn().mockRejectedValue(new Error('Provider unavailable')),
     };
-    const repository: ConversationRepository = {
-      findById: vi.fn().mockResolvedValue(null),
-      save: vi.fn().mockResolvedValue(undefined),
-    };
+    const repository = createRepository();
 
     const service = new ConversationService({
       instructions: { content: 'Be concise.', version: 'v2' },
@@ -194,7 +301,13 @@ describe('ConversationService', () => {
     await expect(service.process(request)).rejects.toThrow(
       'Provider unavailable',
     );
-    expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.completeRequest).not.toHaveBeenCalled();
+    expect(repository.failRequest).toHaveBeenCalledWith({
+      code: 'processing_failed',
+      requestId: request.requestId,
+      retryable: false,
+      source: 'conversation',
+    });
   });
 
   it('rejects invalid identifiers before invoking collaborators', async () => {
@@ -302,13 +415,12 @@ describe('ConversationService', () => {
 
   it('validates stored session ownership even when client context is present', async () => {
     const provider = createProvider();
-    const repository: ConversationRepository = {
+    const repository = createRepository({
       findById: vi.fn().mockResolvedValue({
         ...createStoredConversation(),
         sessionId: 'another-session',
       }),
-      save: vi.fn(),
-    };
+    });
     const service = new ConversationService({
       instructions: { content: 'Be concise.', version: 'v2' },
       provider,
@@ -326,7 +438,7 @@ describe('ConversationService', () => {
       }),
     ).rejects.toThrow('The stored conversation belongs to another session');
     expect(provider.generate).not.toHaveBeenCalled();
-    expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.completeRequest).not.toHaveBeenCalled();
   });
 
   it('preserves full stored history while limiting provider context', async () => {
@@ -336,13 +448,12 @@ describe('ConversationService', () => {
       content: `Stored message ${index}`,
       role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
     }));
-    const repository: ConversationRepository = {
+    const repository = createRepository({
       findById: vi.fn().mockResolvedValue({
         ...storedConversation,
         messages: storedMessages,
       }),
-      save: vi.fn().mockResolvedValue(undefined),
-    };
+    });
     const service = new ConversationService({
       instructions: { content: 'Be concise.', version: 'v2' },
       provider,
@@ -366,7 +477,7 @@ describe('ConversationService', () => {
         ],
       }),
     );
-    expect(repository.save).toHaveBeenCalledWith(
+    expect(repository.completeRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         messages: [
           ...storedMessages,
@@ -374,6 +485,7 @@ describe('ConversationService', () => {
           { content: generation.content, role: 'assistant' },
         ],
       }),
+      [],
     );
   });
 

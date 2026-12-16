@@ -1,9 +1,11 @@
 import {
   AIProviderError,
+  ConversationRequestConflictError,
   ConversationService,
   MAX_CONTEXT_INPUT_MESSAGES,
   MAX_CONTEXT_MESSAGE_LENGTH,
   MAX_REQUEST_MESSAGE_LENGTH,
+  type AIProvider,
   type ConversationRequest,
   type ConversationResponse,
 } from './conversation';
@@ -11,6 +13,7 @@ import {
   createAIProvider,
   type ProviderEnvironment,
 } from './providers/provider-selector';
+import { D1ConversationRepository } from './persistence';
 import { consumeProviderAllowance } from './security/provider-usage-limiter';
 
 export { ProviderUsageLimiter } from './security/provider-usage-limiter';
@@ -221,35 +224,39 @@ export async function handleRequest(
   }
 
   try {
-    const success = await consumeProviderAllowance(
-      env.PROVIDER_USAGE_LIMITER,
-      env.AI_PROVIDER,
-    );
-
-    if (!success) {
-      responseHeaders.set('Retry-After', RATE_LIMIT_RETRY_SECONDS.toString());
-
-      return createErrorResponse(
-        'provider_usage_limit_exceeded',
-        'Provider usage limit exceeded',
-        429,
-        responseHeaders,
-      );
-    }
-  } catch {
-    return createErrorResponse(
-      'security_control_unavailable',
-      'Request cannot be processed securely',
-      503,
-      responseHeaders,
-    );
-  }
-
-  try {
     const response = await conversationProcessor.process(body);
 
     return createJsonResponse(response, 200, responseHeaders);
   } catch (error) {
+    if (error instanceof ProviderUsageControlError) {
+      if (error.reason === 'exceeded') {
+        responseHeaders.set('Retry-After', RATE_LIMIT_RETRY_SECONDS.toString());
+
+        return createErrorResponse(
+          'provider_usage_limit_exceeded',
+          'Provider usage limit exceeded',
+          429,
+          responseHeaders,
+        );
+      }
+
+      return createErrorResponse(
+        'security_control_unavailable',
+        'Request cannot be processed securely',
+        503,
+        responseHeaders,
+      );
+    }
+
+    if (error instanceof ConversationRequestConflictError) {
+      return createErrorResponse(
+        'request_already_processed',
+        'The request identifier has already been used',
+        409,
+        responseHeaders,
+      );
+    }
+
     if (
       error instanceof AIProviderError &&
       (error.code === 'quota_exceeded' || error.code === 'rate_limit')
@@ -272,13 +279,56 @@ export async function handleRequest(
 }
 
 function createConversationProcessor(env: Env): ConversationProcessor {
+  const provider = createAIProvider(env);
+
   return new ConversationService({
     instructions: {
       content: 'Respondé las consultas del chatbot de Fisicamente.',
       version: 'v1',
     },
-    provider: createAIProvider(env),
+    provider: createRateLimitedProvider(provider, env),
+    repository: new D1ConversationRepository(env.DB),
   });
+}
+
+class ProviderUsageControlError extends AIProviderError {
+  readonly reason: 'exceeded' | 'unavailable';
+
+  constructor(reason: 'exceeded' | 'unavailable') {
+    super(
+      reason === 'exceeded' ? 'rate_limit' : 'unavailable',
+      'Provider usage control rejected the request',
+      {
+        provider: 'provider_usage_control',
+        retryable: true,
+      },
+    );
+    this.name = 'ProviderUsageControlError';
+    this.reason = reason;
+  }
+}
+
+function createRateLimitedProvider(provider: AIProvider, env: Env): AIProvider {
+  return {
+    async generate(request) {
+      let success: boolean;
+
+      try {
+        success = await consumeProviderAllowance(
+          env.PROVIDER_USAGE_LIMITER,
+          env.AI_PROVIDER,
+        );
+      } catch {
+        throw new ProviderUsageControlError('unavailable');
+      }
+
+      if (!success) {
+        throw new ProviderUsageControlError('exceeded');
+      }
+
+      return provider.generate(request);
+    },
+  };
 }
 
 function isConversationRequest(value: unknown): value is ConversationRequest {

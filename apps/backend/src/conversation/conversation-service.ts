@@ -14,10 +14,12 @@ import {
 import type {
   AIGenerationResponse,
   AIProvider,
+  ConversationRequestFailure,
   ConversationRepository,
   KnowledgeRequest,
   KnowledgeSource,
 } from './ports';
+import { AIProviderError } from './provider-error';
 
 export interface ConversationServiceDependencies {
   instructions: SystemInstructions;
@@ -45,53 +47,102 @@ export class ConversationService {
   async process(request: ConversationRequest): Promise<ConversationResponse> {
     validateRequest(request);
 
-    const messages = await this.#getMessages(request);
-    const userMessage: ConversationMessage = {
-      content: request.message,
-      role: 'user',
-    };
-    const conversationMessages = [...messages, userMessage];
-    const generationMessages = limitMessages(conversationMessages);
-    const knowledge = await this.#getKnowledge(request, generationMessages);
+    const recorded = await this.#repository?.findRequest(request);
 
-    const generation = await this.#provider.generate({
-      conversationId: request.conversationId,
-      instructions: this.#instructions,
-      knowledge,
-      messages: generationMessages,
-      requestId: request.requestId,
-      sessionId: request.sessionId,
-    });
+    if (recorded?.status === 'completed') {
+      return recorded.response;
+    }
 
-    assertText(generation.content, 'provider response content');
-    validateGenerationMetadata(generation);
+    if (recorded !== undefined && recorded !== null) {
+      throw new ConversationRequestConflictError(recorded.status);
+    }
 
-    const assistantMessage: ConversationMessage = {
-      content: generation.content,
-      role: 'assistant',
-    };
-    const metadata = {
-      instructionVersion: this.#instructions.version,
-      provider: generation.provider,
-      tokenUsage: generation.tokenUsage,
-    };
-    const conversation: Conversation = {
-      conversationId: request.conversationId,
-      lastRequestId: request.requestId,
-      messages: [...conversationMessages, assistantMessage],
-      metadata,
-      sessionId: request.sessionId,
-    };
+    let requestStarted = false;
 
-    await this.#repository?.save(conversation);
+    if (this.#repository !== undefined) {
+      requestStarted = await this.#repository.startRequest({
+        conversationId: request.conversationId,
+        instructionVersion: this.#instructions.version,
+        message: request.message,
+        messages: request.context?.messages ?? [],
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+      });
 
-    return {
-      conversationId: request.conversationId,
-      message: assistantMessage,
-      metadata,
-      requestId: request.requestId,
-      sessionId: request.sessionId,
-    };
+      if (!requestStarted) {
+        const concurrent = await this.#repository.findRequest(request);
+
+        if (concurrent?.status === 'completed') {
+          return concurrent.response;
+        }
+
+        throw new ConversationRequestConflictError(
+          concurrent?.status ?? 'processing',
+        );
+      }
+    }
+
+    try {
+      const messages = await this.#getMessages(request);
+      const userMessage: ConversationMessage = {
+        content: request.message,
+        role: 'user',
+      };
+      const conversationMessages = [...messages, userMessage];
+      const generationMessages = limitMessages(conversationMessages);
+      const knowledge = await this.#getKnowledge(request, generationMessages);
+
+      const generation = await this.#provider.generate({
+        conversationId: request.conversationId,
+        instructions: this.#instructions,
+        knowledge,
+        messages: generationMessages,
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+      });
+
+      assertText(generation.content, 'provider response content');
+      validateGenerationMetadata(generation);
+
+      const assistantMessage: ConversationMessage = {
+        content: generation.content,
+        role: 'assistant',
+      };
+      const metadata = {
+        instructionVersion: this.#instructions.version,
+        provider: generation.provider,
+        tokenUsage: generation.tokenUsage,
+      };
+      const conversation: Conversation = {
+        conversationId: request.conversationId,
+        lastRequestId: request.requestId,
+        messages: [...conversationMessages, assistantMessage],
+        metadata,
+        sessionId: request.sessionId,
+      };
+
+      await this.#repository?.completeRequest(conversation, knowledge);
+
+      return {
+        conversationId: request.conversationId,
+        message: assistantMessage,
+        metadata,
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+      };
+    } catch (error) {
+      if (requestStarted) {
+        try {
+          await this.#repository?.failRequest(
+            createRequestFailure(request.requestId, error),
+          );
+        } catch {
+          // Preserve the processing error when failure recording is unavailable.
+        }
+      }
+
+      throw error;
+    }
   }
 
   async #getMessages(
@@ -153,6 +204,37 @@ export class ConversationService {
 
     return resourceGroups.flat();
   }
+}
+
+export class ConversationRequestConflictError extends Error {
+  readonly status: 'failed' | 'processing';
+
+  constructor(status: 'failed' | 'processing') {
+    super(`The conversation request is already ${status}`);
+    this.name = 'ConversationRequestConflictError';
+    this.status = status;
+  }
+}
+
+function createRequestFailure(
+  requestId: string,
+  error: unknown,
+): ConversationRequestFailure {
+  if (error instanceof AIProviderError) {
+    return {
+      code: error.code,
+      requestId,
+      retryable: error.retryable,
+      source: error.provider,
+    };
+  }
+
+  return {
+    code: 'processing_failed',
+    requestId,
+    retryable: false,
+    source: 'conversation',
+  };
 }
 
 function validateRequest(request: ConversationRequest): void {
