@@ -132,5 +132,20 @@ contexto mantiene sus limites propios y los proveedores reciben como maximo
 2048 tokens de salida para Groq o 1024 para OpenAI. Las solicitudes que superan
 estos limites se rechazan antes de invocar servicios externos.
 
-Los contratos pueden ampliarse a medida que se incorporen persistencia y otros
-servicios, manteniendo actualizados los archivos de ejemplo.
+## Persistencia
+
+El backend utiliza Cloudflare D1 mediante el binding `DB`. La migracion
+`apps/backend/migrations/0001_initial.sql` define sesiones seudonimas,
+conversaciones, solicitudes y mensajes con claves foraneas, orden cronologico e
+indices de consulta. El adaptador `D1ConversationRepository` mantiene la
+persistencia separada del servicio de conversacion y previene registros
+duplicados o inconsistentes.
+
+El entorno local se prepara con:
+
+```sh
+npm run db:migrate:local --workspace @fisicamente/backend
+```
+
+Las migraciones remotas se aplican explicitamente antes del despliegue con
+`npm run db:migrate:remote --workspace @fisicamente/backend`.

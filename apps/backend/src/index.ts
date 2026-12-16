@@ -17,6 +17,7 @@ export { ProviderUsageLimiter } from './security/provider-usage-limiter';
 
 export interface Env extends ProviderEnvironment {
   ALLOWED_ORIGIN?: string;
+  DB: D1Database;
   PROVIDER_USAGE_LIMITER: DurableObjectNamespace;
   REQUEST_RATE_LIMITER: RateLimit;
 }

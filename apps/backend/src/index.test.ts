@@ -13,6 +13,7 @@ const providerUsageNamespace = {
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
   AI_PROVIDER: 'groq',
+  DB: {} as D1Database,
   GROQ_API_KEY: 'test-api-key',
   GROQ_MAX_COMPLETION_TOKENS: '1024',
   GROQ_MODEL: 'test-model',
@@ -434,6 +435,7 @@ describe('handleRequest', () => {
     const invalidEnv: Env = {
       ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
       AI_PROVIDER: 'openai',
+      DB: env.DB,
       OPENAI_API_KEY: 'secret-openai-key',
       PROVIDER_USAGE_LIMITER: env.PROVIDER_USAGE_LIMITER,
       REQUEST_RATE_LIMITER: env.REQUEST_RATE_LIMITER,
@@ -501,6 +503,7 @@ describe('handleRequest', () => {
     const openAIEnv: Env = {
       ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
       AI_PROVIDER: 'openai',
+      DB: env.DB,
       OPENAI_API_KEY: 'openai-test-key',
       OPENAI_MAX_COMPLETION_TOKENS: '1024',
       OPENAI_MODEL: 'openai-test-model',

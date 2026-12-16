@@ -50,6 +50,36 @@ npm run dev --workspace @fisicamente/backend
 
 La API queda disponible en `http://localhost:8787`.
 
+## Persistencia
+
+Cloudflare D1 fue seleccionado porque proporciona SQLite administrado, soporte
+local en Wrangler, migraciones versionadas y transacciones por lote compatibles
+con las restricciones relacionales requeridas por el sistema. El binding `DB`
+apunta a la base `chatbot-fisicamente`.
+
+La migracion inicial crea sesiones, conversaciones, solicitudes y mensajes. Los
+identificadores de sesion deben ser valores opacos y seudonimos generados por el
+cliente; no deben contener correos, nombres ni otros datos directos. La capa no
+almacena direcciones IP ni credenciales. Las politicas futuras de privacidad y
+conservacion pueden agregar migraciones sin acoplarlas al proveedor de
+inteligencia artificial.
+
+Para crear o actualizar la base local de desarrollo:
+
+```sh
+npm run db:migrate:local --workspace @fisicamente/backend
+```
+
+Para aplicar migraciones en Cloudflare:
+
+```sh
+npm run db:migrate:remote --workspace @fisicamente/backend
+```
+
+`D1ConversationRepository` implementa el contrato `ConversationRepository`. Sus
+escrituras son atomicas e idempotentes por `requestId`; reutilizar identificadores
+con contenido o metadatos diferentes produce un error de integridad.
+
 ## Verificacion
 
 ```sh
@@ -58,8 +88,8 @@ npm run check --workspace @fisicamente/backend
 
 ## Despliegue
 
-Despues de autenticar Wrangler con una cuenta de Cloudflare y verificar el valor
-remoto de `ALLOWED_ORIGIN`:
+Despues de autenticar Wrangler, aplicar las migraciones pendientes y verificar
+el valor remoto de `ALLOWED_ORIGIN`:
 
 ```sh
 npm run deploy --workspace @fisicamente/backend

@@ -26,6 +26,14 @@
       },
     },
   ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chatbot-fisicamente",
+      "database_id": "52f489f4-307d-4411-b855-e0fcff952e38",
+      "migrations_dir": "migrations",
+    },
+  ],
   "durable_objects": {
     "bindings": [
       {
