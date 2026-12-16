@@ -3,14 +3,13 @@ import {
   type ConversationRequest,
   type ConversationResponse,
 } from './conversation';
-import { GroqProvider } from './providers/groq-provider';
+import {
+  createAIProvider,
+  type ProviderEnvironment,
+} from './providers/provider-selector';
 
-export interface Env {
+export interface Env extends ProviderEnvironment {
   ALLOWED_ORIGIN: string;
-  GROQ_API_KEY: string;
-  GROQ_MAX_COMPLETION_TOKENS?: string;
-  GROQ_MODEL: string;
-  GROQ_TEMPERATURE?: string;
 }
 
 export interface ConversationProcessor {
@@ -138,53 +137,8 @@ function createConversationProcessor(env: Env): ConversationProcessor {
       content: 'Respondé las consultas del chatbot de Fisicamente.',
       version: 'v1',
     },
-    provider: new GroqProvider({
-      apiKey: env.GROQ_API_KEY,
-      maxCompletionTokens: parseOptionalInteger(
-        env.GROQ_MAX_COMPLETION_TOKENS,
-        'GROQ_MAX_COMPLETION_TOKENS',
-      ),
-      model: env.GROQ_MODEL,
-      temperature: parseOptionalNumber(
-        env.GROQ_TEMPERATURE,
-        'GROQ_TEMPERATURE',
-      ),
-    }),
+    provider: createAIProvider(env),
   });
-}
-
-function parseOptionalInteger(
-  value: string | undefined,
-  name: string,
-): number | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  const parsed = Number(value);
-
-  if (!Number.isInteger(parsed)) {
-    throw new TypeError(`${name} must be an integer`);
-  }
-
-  return parsed;
-}
-
-function parseOptionalNumber(
-  value: string | undefined,
-  name: string,
-): number | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  const parsed = Number(value);
-
-  if (!Number.isFinite(parsed)) {
-    throw new TypeError(`${name} must be a number`);
-  }
-
-  return parsed;
 }
 
 function isConversationRequest(value: unknown): value is ConversationRequest {

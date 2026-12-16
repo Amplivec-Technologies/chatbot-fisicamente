@@ -4,6 +4,7 @@ import { handleRequest, type ConversationProcessor, type Env } from './index';
 
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
+  AI_PROVIDER: 'groq',
   GROQ_API_KEY: 'test-api-key',
   GROQ_MODEL: 'test-model',
 };
@@ -160,6 +161,31 @@ describe('handleRequest', () => {
     });
   });
 
+  it('does not expose provider configuration values in HTTP errors', async () => {
+    const invalidEnv: Env = {
+      ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
+      AI_PROVIDER: 'openai',
+      OPENAI_API_KEY: 'secret-openai-key',
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, invalidEnv);
+    const body = await response.json();
+
+    expect(response.status).toBe(500);
+    expect(body).toEqual({
+      error: {
+        code: 'conversation_failed',
+        message: 'The conversation could not be processed',
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain('secret-openai-key');
+  });
+
   it('processes a request through the configured Groq provider', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
@@ -197,5 +223,52 @@ describe('handleRequest', () => {
       },
     });
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('switches to OpenAI without changing the HTTP or conversation flow', async () => {
+    const openAIEnv: Env = {
+      ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
+      AI_PROVIDER: 'openai',
+      OPENAI_API_KEY: 'openai-test-key',
+      OPENAI_MODEL: 'openai-test-model',
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: 'Respuesta generada por OpenAI',
+              role: 'assistant',
+            },
+          },
+        ],
+        model: openAIEnv.OPENAI_MODEL,
+        usage: {
+          completion_tokens: 6,
+          prompt_tokens: 11,
+          total_tokens: 17,
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, openAIEnv);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      message: { content: 'Respuesta generada por OpenAI', role: 'assistant' },
+      metadata: {
+        provider: { model: openAIEnv.OPENAI_MODEL, name: 'openai' },
+        tokenUsage: { input: 11, output: 6, total: 17 },
+      },
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://api.openai.com/v1/chat/completions',
+    );
   });
 });

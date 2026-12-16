@@ -104,5 +104,9 @@ permanecer exclusivamente en el backend.
 | Backend    | `OPENAI_TEMPERATURE`           | Aleatoriedad de OpenAI entre `0` y `2`       |
 | Backend    | `OPENAI_MAX_COMPLETION_TOKENS` | Limite maximo de tokens generados por OpenAI |
 
+`AI_PROVIDER` es obligatorio y admite exclusivamente `groq` u `openai`.
+Wrangler configura inicialmente `groq`; solo se requiere la clave y
+configuracion del proveedor seleccionado.
+
 Los contratos pueden ampliarse a medida que se incorporen persistencia y otros
 servicios, manteniendo actualizados los archivos de ejemplo.
