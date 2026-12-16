@@ -153,6 +153,32 @@ textarea {
   font-size: 0.84rem;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+#new-conversation {
+  padding: 8px 12px;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.76rem;
+}
+
+#new-conversation:hover {
+  border-color: rgba(255, 173, 115, 0.5);
+  color: var(--color-accent-light);
+}
+
+#new-conversation:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
 .status-dot {
   width: 8px;
   height: 8px;
@@ -350,6 +376,7 @@ textarea[aria-invalid='true']::placeholder {
 }
 
 .input-row button:focus-visible,
+.header-actions button:focus-visible,
 .brand:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
@@ -406,6 +433,15 @@ textarea[aria-invalid='true']::placeholder {
 
   .assistant-status span:last-child {
     display: none;
+  }
+
+  .header-actions {
+    gap: 10px;
+  }
+
+  #new-conversation {
+    padding: 8px;
+    font-size: 0.7rem;
   }
 
   .conversation {

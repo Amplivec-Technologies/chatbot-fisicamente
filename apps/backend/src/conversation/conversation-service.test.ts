@@ -5,6 +5,10 @@ import type {
   ConversationRequest,
   KnowledgeResource,
 } from './contracts';
+import {
+  MAX_PROVIDER_CONTEXT_CHARACTERS,
+  MAX_PROVIDER_CONTEXT_MESSAGES,
+} from './contracts';
 import { ConversationService } from './conversation-service';
 import type {
   AIGenerationResponse,
@@ -70,7 +74,9 @@ describe('ConversationService', () => {
     const response = await service.process({
       ...request,
       context: {
-        messages: [{ content: 'Let us study forces.', role: 'assistant' }],
+        conversationId: request.conversationId,
+        messages: [{ content: 'Let us study forces.', role: 'user' }],
+        sessionId: request.sessionId,
       },
     });
 
@@ -84,7 +90,7 @@ describe('ConversationService', () => {
       },
       knowledge: [firstResource, secondResource],
       messages: [
-        { content: 'Let us study forces.', role: 'assistant' },
+        { content: 'Let us study forces.', role: 'user' },
         { content: request.message, role: 'user' },
       ],
       requestId: request.requestId,
@@ -137,7 +143,7 @@ describe('ConversationService', () => {
     });
   });
 
-  it('uses received context instead of loading persisted context', async () => {
+  it('uses stored history as the authoritative context when available', async () => {
     const provider = createProvider();
     const repository: ConversationRepository = {
       findById: vi.fn().mockResolvedValue(createStoredConversation()),
@@ -150,12 +156,22 @@ describe('ConversationService', () => {
       repository,
     });
 
-    await service.process({ ...request, context: { messages: [] } });
+    await service.process({
+      ...request,
+      context: {
+        conversationId: request.conversationId,
+        messages: [],
+        sessionId: request.sessionId,
+      },
+    });
 
-    expect(repository.findById).not.toHaveBeenCalled();
+    expect(repository.findById).toHaveBeenCalledWith(request.conversationId);
     expect(provider.generate).toHaveBeenCalledWith(
       expect.objectContaining({
-        messages: [{ content: request.message, role: 'user' }],
+        messages: [
+          { content: 'What is a force?', role: 'user' },
+          { content: request.message, role: 'user' },
+        ],
       }),
     );
   });
@@ -192,6 +208,173 @@ describe('ConversationService', () => {
       service.process({ ...request, requestId: ' ' }),
     ).rejects.toThrow('requestId must not be empty');
     expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['conversationId', 'another-conversation'],
+    ['sessionId', 'another-session'],
+  ] as const)(
+    'rejects context associated with another %s',
+    async (field, value) => {
+      const provider = createProvider();
+      const service = new ConversationService({
+        instructions: { content: 'Be concise.', version: 'v2' },
+        provider,
+      });
+
+      await expect(
+        service.process({
+          ...request,
+          context: {
+            conversationId: request.conversationId,
+            messages: [],
+            sessionId: request.sessionId,
+            [field]: value,
+          },
+        }),
+      ).rejects.toThrow(
+        'context identifiers must match the conversation request',
+      );
+      expect(provider.generate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps only the most recent messages within the provider limit', async () => {
+    const provider = createProvider();
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+    });
+    const messages = Array.from({ length: 25 }, (_, index) => ({
+      content: `Message ${index}`,
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+    }));
+
+    await service.process({
+      ...request,
+      context: {
+        conversationId: request.conversationId,
+        messages,
+        sessionId: request.sessionId,
+      },
+    });
+
+    expect(provider.generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          ...messages.slice(-(MAX_PROVIDER_CONTEXT_MESSAGES - 1)),
+          { content: request.message, role: 'user' },
+        ],
+      }),
+    );
+  });
+
+  it('limits provider context by total character count', async () => {
+    const provider = createProvider();
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+    });
+    const content = 'x'.repeat(MAX_PROVIDER_CONTEXT_CHARACTERS / 3);
+    const messages = Array.from({ length: 4 }, (_, index) => ({
+      content: `${content.slice(1)}${index}`,
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+    }));
+
+    await service.process({
+      ...request,
+      context: {
+        conversationId: request.conversationId,
+        messages,
+        sessionId: request.sessionId,
+      },
+    });
+
+    expect(provider.generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          ...messages.slice(-2),
+          { content: request.message, role: 'user' },
+        ],
+      }),
+    );
+  });
+
+  it('validates stored session ownership even when client context is present', async () => {
+    const provider = createProvider();
+    const repository: ConversationRepository = {
+      findById: vi.fn().mockResolvedValue({
+        ...createStoredConversation(),
+        sessionId: 'another-session',
+      }),
+      save: vi.fn(),
+    };
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+      repository,
+    });
+
+    await expect(
+      service.process({
+        ...request,
+        context: {
+          conversationId: request.conversationId,
+          messages: [],
+          sessionId: request.sessionId,
+        },
+      }),
+    ).rejects.toThrow('The stored conversation belongs to another session');
+    expect(provider.generate).not.toHaveBeenCalled();
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
+  it('preserves full stored history while limiting provider context', async () => {
+    const provider = createProvider();
+    const storedConversation = createStoredConversation();
+    const storedMessages = Array.from({ length: 25 }, (_, index) => ({
+      content: `Stored message ${index}`,
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+    }));
+    const repository: ConversationRepository = {
+      findById: vi.fn().mockResolvedValue({
+        ...storedConversation,
+        messages: storedMessages,
+      }),
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+      repository,
+    });
+
+    await service.process({
+      ...request,
+      context: {
+        conversationId: request.conversationId,
+        messages: storedMessages.slice(-2),
+        sessionId: request.sessionId,
+      },
+    });
+
+    expect(provider.generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          ...storedMessages.slice(-(MAX_PROVIDER_CONTEXT_MESSAGES - 1)),
+          { content: request.message, role: 'user' },
+        ],
+      }),
+    );
+    expect(repository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          ...storedMessages,
+          { content: request.message, role: 'user' },
+          { content: generation.content, role: 'assistant' },
+        ],
+      }),
+    );
   });
 
   it('rejects inconsistent token usage returned by a provider', async () => {

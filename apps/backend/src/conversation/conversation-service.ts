@@ -1,10 +1,15 @@
-import type {
-  Conversation,
-  ConversationMessage,
-  ConversationRequest,
-  ConversationResponse,
-  KnowledgeResource,
-  SystemInstructions,
+import {
+  MAX_CONTEXT_INPUT_MESSAGES,
+  MAX_CONTEXT_MESSAGE_LENGTH,
+  MAX_PROVIDER_CONTEXT_CHARACTERS,
+  MAX_PROVIDER_CONTEXT_MESSAGES,
+  MAX_REQUEST_MESSAGE_LENGTH,
+  type Conversation,
+  type ConversationMessage,
+  type ConversationRequest,
+  type ConversationResponse,
+  type KnowledgeResource,
+  type SystemInstructions,
 } from './contracts';
 import type {
   AIGenerationResponse,
@@ -45,7 +50,8 @@ export class ConversationService {
       content: request.message,
       role: 'user',
     };
-    const generationMessages = [...messages, userMessage];
+    const conversationMessages = [...messages, userMessage];
+    const generationMessages = limitMessages(conversationMessages);
     const knowledge = await this.#getKnowledge(request, generationMessages);
 
     const generation = await this.#provider.generate({
@@ -72,7 +78,7 @@ export class ConversationService {
     const conversation: Conversation = {
       conversationId: request.conversationId,
       lastRequestId: request.requestId,
-      messages: [...generationMessages, assistantMessage],
+      messages: [...conversationMessages, assistantMessage],
       metadata,
       sessionId: request.sessionId,
     };
@@ -91,26 +97,37 @@ export class ConversationService {
   async #getMessages(
     request: ConversationRequest,
   ): Promise<readonly ConversationMessage[]> {
-    if (request.context !== undefined) {
-      validateMessages(request.context.messages);
-
-      return request.context.messages;
-    }
-
-    if (this.#repository === undefined) {
-      return [];
-    }
-
-    const conversation = await this.#repository.findById(
+    const conversation = await this.#repository?.findById(
       request.conversationId,
     );
 
-    if (conversation === null) {
-      return [];
+    if (
+      conversation !== undefined &&
+      conversation !== null &&
+      conversation.sessionId !== request.sessionId
+    ) {
+      throw new Error('The stored conversation belongs to another session');
     }
 
-    if (conversation.sessionId !== request.sessionId) {
-      throw new Error('The stored conversation belongs to another session');
+    if (request.context !== undefined) {
+      if (
+        request.context.conversationId !== request.conversationId ||
+        request.context.sessionId !== request.sessionId
+      ) {
+        throw new TypeError(
+          'context identifiers must match the conversation request',
+        );
+      }
+
+      validateMessages(request.context.messages, MAX_CONTEXT_INPUT_MESSAGES);
+
+      if (conversation === undefined || conversation === null) {
+        return request.context.messages;
+      }
+    }
+
+    if (conversation === undefined || conversation === null) {
+      return [];
     }
 
     validateMessages(conversation.messages);
@@ -143,16 +160,66 @@ function validateRequest(request: ConversationRequest): void {
   assertText(request.message, 'message');
   assertText(request.requestId, 'requestId');
   assertText(request.sessionId, 'sessionId');
+
+  if (request.message.length > MAX_REQUEST_MESSAGE_LENGTH) {
+    throw new TypeError(
+      `message must not exceed ${MAX_REQUEST_MESSAGE_LENGTH} characters`,
+    );
+  }
 }
 
-function validateMessages(messages: readonly ConversationMessage[]): void {
+function validateMessages(
+  messages: readonly ConversationMessage[],
+  maximumMessages?: number,
+): void {
+  if (maximumMessages !== undefined && messages.length > maximumMessages) {
+    throw new TypeError(
+      `context must not contain more than ${maximumMessages} messages`,
+    );
+  }
+
   for (const message of messages) {
     assertText(message.content, 'message content');
+
+    if (message.content.length > MAX_CONTEXT_MESSAGE_LENGTH) {
+      throw new TypeError(
+        `message content must not exceed ${MAX_CONTEXT_MESSAGE_LENGTH} characters`,
+      );
+    }
 
     if (message.role !== 'assistant' && message.role !== 'user') {
       throw new TypeError('message role must be assistant or user');
     }
   }
+}
+
+function limitMessages(
+  messages: readonly ConversationMessage[],
+): readonly ConversationMessage[] {
+  const selected: ConversationMessage[] = [];
+  let characterCount = 0;
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+
+    if (
+      selected.length === MAX_PROVIDER_CONTEXT_MESSAGES ||
+      characterCount + message.content.length > MAX_PROVIDER_CONTEXT_CHARACTERS
+    ) {
+      break;
+    }
+
+    selected.push(message);
+    characterCount += message.content.length;
+  }
+
+  selected.reverse();
+
+  while (selected[0]?.role === 'assistant') {
+    selected.shift();
+  }
+
+  return selected;
 }
 
 function validateGenerationMetadata(generation: AIGenerationResponse): void {

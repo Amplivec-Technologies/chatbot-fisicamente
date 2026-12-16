@@ -6,6 +6,7 @@ const chatMarkup = `
   <form id="message-form">
     <textarea id="message-input" maxlength="600"></textarea>
     <button type="submit">Enviar</button>
+    <button id="new-conversation" type="button">Nueva conversación</button>
     <span id="character-count">0</span>
     <p id="message-error"></p>
   </form>
@@ -14,10 +15,12 @@ const chatMarkup = `
 
 function createClient(): ConversationClient {
   return {
+    getMessages: vi.fn().mockReturnValue([]),
     sendMessage: vi.fn().mockResolvedValue({
       content: 'Respuesta desde la API',
       role: 'assistant',
     }),
+    startNewConversation: vi.fn(),
   };
 }
 
@@ -53,7 +56,9 @@ describe('chat interface', () => {
 
   it('shows an accessible error when the API request fails', async () => {
     const client: ConversationClient = {
+      getMessages: vi.fn().mockReturnValue([]),
       sendMessage: vi.fn().mockRejectedValue(new Error('Network error')),
+      startNewConversation: vi.fn(),
     };
     initializeChat(document, client);
     const form = document.querySelector<HTMLFormElement>('#message-form');
@@ -68,6 +73,8 @@ describe('chat interface', () => {
       );
     });
     expect(input!.disabled).toBe(false);
+    expect(input!.value).toBe('Hola');
+    expect(document.querySelector('[data-role="user"]')).toBeNull();
   });
 
   it('does not send an empty message and exposes an accessible error', () => {
@@ -110,5 +117,20 @@ describe('chat interface', () => {
     expect(document.querySelector('[data-role="user"]')?.textContent).toContain(
       'Primera línea',
     );
+  });
+
+  it('restores stored messages and starts a clean conversation', () => {
+    const client = createClient();
+    vi.mocked(client.getMessages).mockReturnValue([
+      { content: 'Pregunta guardada', role: 'user' },
+      { content: 'Respuesta guardada', role: 'assistant' },
+    ]);
+    initializeChat(document, client);
+
+    expect(document.querySelectorAll('[data-role]')).toHaveLength(2);
+    document.querySelector<HTMLButtonElement>('#new-conversation')!.click();
+
+    expect(client.startNewConversation).toHaveBeenCalledOnce();
+    expect(document.querySelectorAll('[data-role]')).toHaveLength(0);
   });
 });

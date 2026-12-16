@@ -1,5 +1,8 @@
 import {
   ConversationService,
+  MAX_CONTEXT_INPUT_MESSAGES,
+  MAX_CONTEXT_MESSAGE_LENGTH,
+  MAX_REQUEST_MESSAGE_LENGTH,
   type ConversationRequest,
   type ConversationResponse,
 } from './conversation';
@@ -151,28 +154,46 @@ function isConversationRequest(value: unknown): value is ConversationRequest {
   return (
     isNonEmptyString(request.conversationId) &&
     isNonEmptyString(request.message) &&
+    request.message.length <= MAX_REQUEST_MESSAGE_LENGTH &&
     isNonEmptyString(request.requestId) &&
     isNonEmptyString(request.sessionId) &&
-    (request.context === undefined || isConversationContext(request.context))
+    (request.context === undefined ||
+      isConversationContext(
+        request.context,
+        request.conversationId,
+        request.sessionId,
+      ))
   );
 }
 
 function isConversationContext(
   value: unknown,
+  conversationId: string,
+  sessionId: string,
 ): value is NonNullable<ConversationRequest['context']> {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
 
-  const messages = (value as { messages?: unknown }).messages;
+  const context = value as {
+    conversationId?: unknown;
+    messages?: unknown;
+    sessionId?: unknown;
+  };
+  const messages = context.messages;
 
   return (
+    context.conversationId === conversationId &&
+    context.sessionId === sessionId &&
     Array.isArray(messages) &&
+    messages.length <= MAX_CONTEXT_INPUT_MESSAGES &&
     messages.every(
       (message: unknown) =>
         typeof message === 'object' &&
         message !== null &&
         isNonEmptyString((message as { content?: unknown }).content) &&
+        (message as { content: string }).content.length <=
+          MAX_CONTEXT_MESSAGE_LENGTH &&
         ((message as { role?: unknown }).role === 'assistant' ||
           (message as { role?: unknown }).role === 'user'),
     )

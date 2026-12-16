@@ -9,6 +9,7 @@ interface ChatElements {
   form: HTMLFormElement;
   input: HTMLTextAreaElement;
   messageList: HTMLElement;
+  newConversation: HTMLButtonElement;
   characterCount: HTMLElement;
   error: HTMLElement;
   submit: HTMLButtonElement;
@@ -78,10 +79,23 @@ export function initializeChat(
     form: getRequiredElement(root, '#message-form'),
     input: getRequiredElement(root, '#message-input'),
     messageList: getRequiredElement(root, '#message-list'),
+    newConversation: getRequiredElement(root, '#new-conversation'),
     characterCount: getRequiredElement(root, '#character-count'),
     error: getRequiredElement(root, '#message-error'),
     submit: getRequiredElement(root, '#message-form button[type="submit"]'),
   };
+
+  const previousMessages = client.getMessages();
+
+  for (const message of previousMessages) {
+    elements.messageList.append(
+      createMessage(root, message.content, message.role),
+    );
+  }
+
+  if (previousMessages.length > 0) {
+    scrollToLatest(elements.messageList);
+  }
 
   const submitMessage = async (): Promise<void> => {
     const messageText = elements.input.value.trim();
@@ -100,10 +114,12 @@ export function initializeChat(
 
     elements.error.textContent = '';
     elements.input.removeAttribute('aria-invalid');
-    elements.messageList.append(createMessage(root, messageText, 'user'));
+    const userMessage = createMessage(root, messageText, 'user');
+    elements.messageList.append(userMessage);
     elements.input.value = '';
     elements.characterCount.textContent = '0';
     elements.input.disabled = true;
+    elements.newConversation.disabled = true;
     elements.submit.disabled = true;
     resizeInput(elements.input);
     scrollToLatest(elements.messageList);
@@ -115,10 +131,15 @@ export function initializeChat(
       );
       scrollToLatest(elements.messageList);
     } catch {
+      userMessage.remove();
+      elements.input.value = messageText;
+      elements.characterCount.textContent = messageText.length.toString();
+      resizeInput(elements.input);
       elements.error.textContent =
         'No pudimos enviar tu mensaje. Intentá nuevamente.';
     } finally {
       elements.input.disabled = false;
+      elements.newConversation.disabled = false;
       elements.submit.disabled = false;
       elements.input.focus();
     }
@@ -144,5 +165,18 @@ export function initializeChat(
 
     event.preventDefault();
     void submitMessage();
+  });
+
+  elements.newConversation.addEventListener('click', () => {
+    client.startNewConversation();
+
+    for (const message of elements.messageList.querySelectorAll(
+      '[data-role]',
+    )) {
+      message.remove();
+    }
+
+    elements.error.textContent = '';
+    elements.input.focus();
   });
 }
