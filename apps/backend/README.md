@@ -52,23 +52,40 @@ La API queda disponible en `http://localhost:8787`.
 
 ## Configuracion de Fisic@mente
 
-Las instrucciones migradas del tutor original se seleccionan en
-`src/configuration/fisicamente.ts`. Cada versión se conserva como un archivo
-independiente dentro de `src/configuration/prompts`; la activa es
-`fisicamente-kip-es-v1`. Su prueba fija el hash del contenido, por lo que cualquier
-cambio de comportamiento exige crear y seleccionar una nueva versión para
-conservar la trazabilidad de las conversaciones registradas.
+Las instrucciones y referencias pedagógicas se seleccionan en
+`src/configuration/fisicamente.ts`. La configuración activa compone, en orden
+estable, estos recursos backend:
 
-El prompt en español es independiente del proveedor. `ConversationService` lo
+- `prompts/fisicamente-kip-es-v1.md`: transcripción verificada de las instrucciones
+  del tutor original.
+- `references/knowledge-in-pieces.md`: referencia interna sobre KiP, diseño
+  y resultados empíricos del estudio.
+
+El compositor declara que las instrucciones principales tienen precedencia y que
+las referencias solo amplían su marco interno. La versión activa es
+`fisicamente-kip-es-v1+knowledge-in-pieces-es-v1`. Las pruebas fijan por separado
+el hash de cada recurso y el del contexto compuesto, por lo que modificar cualquiera
+de ellos exige crear y seleccionar una versión nueva para conservar la trazabilidad
+de las conversaciones registradas.
+
+El contexto en español es independiente del proveedor. `ConversationService` lo
 entrega mediante el contrato `SystemInstructions`: Groq lo transforma en un
-mensaje `system` y OpenAI en un mensaje `developer`. La configuracion inicial se
-configura inicialmente para Groq y `llama-3.3-70b-versatile`. Las pruebas
-automatizadas validan la construcción del payload con ese proveedor y con OpenAI;
-no sustituyen una prueba en vivo con credenciales y cuota reales.
+mensaje `system` y OpenAI en un mensaje `developer`. La configuracion inicial usa
+Groq y `llama-3.3-70b-versatile`. Las pruebas automatizadas validan la composición,
+la integridad y la construcción del payload con ese proveedor y con OpenAI; no
+sustituyen una prueba en vivo con credenciales y cuota reales.
 
-Los recursos del GPT original fueron relevados, pero su incorporación documental
-queda fuera de este alcance. La futura implementación de `KnowledgeSource` debe
-obtener y versionar estos materiales antes de utilizarlos:
+La rúbrica versionada
+`evaluations/fisicamente-pedagogical-evaluation-es-v1.md` cubre respuestas directas
+prematuras, preguntas excesivamente orientadas y pérdida de agencia epistémica.
+Su prueba automática verifica la integridad de los casos, no el comportamiento
+probabilístico del modelo. Para evaluar un proveedor o una versión se deben ejecutar
+los casos varias veces, registrar modelo y temperatura, y revisar los indicadores
+de fallo crítico.
+
+Los demás recursos del GPT original fueron relevados, pero su incorporación
+documental queda fuera de este alcance. La futura implementación de
+`KnowledgeSource` debe obtener y versionar estos materiales antes de utilizarlos:
 
 - `ColeoniButelerentrevistasclinicas.pdf`.
 - `Kip-AFriendlyIntroductionreprint.pdf`.
@@ -82,6 +99,15 @@ generación de imágenes e intérprete de código requieren contratos de herrami
 ejecución segura y adaptadores específicos por proveedor. La API actual solo
 implementa conversación textual; estas capacidades necesitan desarrollos
 adicionales.
+
+### Evolución hacia Agent Skills
+
+Los recursos actuales ya separan contenido, identificador y versión mediante un
+manifiesto estático. Una migración futura puede trasladar cada unidad a una skill
+autocontenida con su metadata y referencias, manteniendo el compositor y la regla
+de precedencia como contrato de integración. Esa migración debe ser explícita y
+probada; no se implementan descubrimiento dinámico, carga remota, RAG, embeddings
+ni llamadas adicionales al modelo en la configuración actual.
 
 ## Persistencia
 

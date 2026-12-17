@@ -672,7 +672,7 @@ describe('handleRequest', () => {
     expect(await response.json()).toMatchObject({
       message: { content: 'Respuesta generada por Groq', role: 'assistant' },
       metadata: {
-        instructionVersion: 'fisicamente-kip-es-v1',
+        instructionVersion: 'fisicamente-kip-es-v1+knowledge-in-pieces-es-v1',
         provider: { model: env.GROQ_MODEL, name: 'groq' },
         tokenUsage: { input: 10, output: 5, total: 15 },
       },
