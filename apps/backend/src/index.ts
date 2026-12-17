@@ -87,6 +87,12 @@ export async function handleRequest(
   const responseHeaders = getResponseHeaders(request, env);
   const url = new URL(request.url);
 
+  if (url.pathname === '/health') {
+    responseHeaders.delete('Access-Control-Allow-Origin');
+    responseHeaders.delete('Vary');
+    return handleHealthRequest(request, env, responseHeaders);
+  }
+
   if (url.pathname === '/internal' || url.pathname.startsWith('/internal/')) {
     responseHeaders.delete('Access-Control-Allow-Origin');
     responseHeaders.delete('Vary');
@@ -298,6 +304,29 @@ export async function handleRequest(
       500,
       responseHeaders,
     );
+  }
+}
+
+async function handleHealthRequest(
+  request: Request,
+  env: Env,
+  responseHeaders: Headers,
+): Promise<Response> {
+  if (request.method !== 'GET') {
+    responseHeaders.set('Allow', 'GET');
+    return createErrorResponse(
+      'method_not_allowed',
+      'Method Not Allowed',
+      405,
+      responseHeaders,
+    );
+  }
+
+  try {
+    await env.DB.prepare('SELECT 1').first();
+    return createJsonResponse({ status: 'ok' }, 200, responseHeaders);
+  } catch {
+    return createJsonResponse({ status: 'unavailable' }, 503, responseHeaders);
   }
 }
 

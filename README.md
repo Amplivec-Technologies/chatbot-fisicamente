@@ -181,3 +181,11 @@ npm run db:migrate:local --workspace @fisicamente/backend
 
 Las migraciones remotas se aplican explicitamente antes del despliegue con
 `npm run db:migrate:remote --workspace @fisicamente/backend`.
+
+## Produccion
+
+El despliegue coordinado utiliza Cloudflare Workers, D1 y Pages mediante
+`.github/workflows/deploy.yml`. La configuracion inicial, validacion integral,
+monitoreo, actualizacion, respaldo y recuperacion estan documentados en el
+[runbook de produccion](docs/production-runbook.md). La API expone `GET /health`
+para comprobar Worker y D1 sin consumir cuota de los proveedores.

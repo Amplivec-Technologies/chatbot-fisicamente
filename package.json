@@ -12,6 +12,10 @@
     "npm": ">=10.9.0"
   },
   "scripts": {
+    "build": "npm run build --workspace @fisicamente/frontend",
+    "deploy:backend": "npm run deploy --workspace @fisicamente/backend",
+    "deploy:frontend": "npm run deploy --workspace @fisicamente/frontend",
+    "db:migrate:remote": "npm run db:migrate:remote --workspace @fisicamente/backend",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run check --workspaces --if-present"

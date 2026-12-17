@@ -47,6 +47,20 @@ Para ejecutar solamente las pruebas automatizadas:
 npm run test --workspace @fisicamente/frontend
 ```
 
+## Despliegue
+
+El frontend se publica en Cloudflare Pages. `VITE_API_URL` debe contener el
+origen HTTPS de produccion durante la compilacion:
+
+```sh
+VITE_API_URL=https://api.example.com npm run deploy --workspace @fisicamente/frontend
+```
+
+La publicacion normal se realiza mediante el workflow coordinado de produccion;
+este comando queda disponible para recuperacion operativa controlada.
+Cloudflare Pages aplica las cabeceras de seguridad declaradas en
+`public/_headers` al contenido publicado.
+
 ## Estados y errores
 
 La interfaz bloquea envios duplicados mientras una consulta esta en proceso y

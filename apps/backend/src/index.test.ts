@@ -42,10 +42,13 @@ const providerUsageNamespace = {
   get: vi.fn(() => ({ fetch: providerUsageFetch })),
   idFromName: vi.fn(() => providerUsageId),
 } as unknown as DurableObjectNamespace;
+const databaseFirst = vi.fn();
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
   AI_PROVIDER: 'groq',
-  DB: {} as D1Database,
+  DB: {
+    prepare: vi.fn(() => ({ first: databaseFirst })),
+  } as unknown as D1Database,
   GROQ_API_KEY: 'test-api-key',
   GROQ_MAX_COMPLETION_TOKENS: '1024',
   GROQ_MODEL: 'test-model',
@@ -82,6 +85,7 @@ describe('handleRequest', () => {
     providerUsageFetch
       .mockReset()
       .mockResolvedValue(Response.json({ success: true }));
+    databaseFirst.mockReset().mockResolvedValue({ '1': 1 });
     vi.mocked(providerUsageNamespace.get).mockClear();
     vi.mocked(providerUsageNamespace.idFromName).mockClear();
     repositoryMocks.completeRequest.mockReset().mockResolvedValue(undefined);
@@ -120,6 +124,31 @@ describe('handleRequest', () => {
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
       env.ALLOWED_ORIGIN,
     );
+  });
+
+  it('reports infrastructure health without consuming request limits', async () => {
+    const response = await handleRequest(
+      new Request('https://api.example.com/health'),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ok' });
+    expect(databaseFirst).toHaveBeenCalledOnce();
+    expect(rateLimit).not.toHaveBeenCalled();
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+
+  it('reports unavailable health when persistence cannot be reached', async () => {
+    databaseFirst.mockRejectedValue(new Error('D1 unavailable'));
+
+    const response = await handleRequest(
+      new Request('https://api.example.com/health'),
+      env,
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 'unavailable' });
   });
 
   it('replays a persisted response without consuming provider allowance', async () => {

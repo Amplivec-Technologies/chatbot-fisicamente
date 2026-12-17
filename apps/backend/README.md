@@ -7,6 +7,9 @@ API serverless del chatbot implementada como una Cloudflare Worker.
 `POST /` recibe una solicitud de conversacion JSON y devuelve la respuesta del
 proveedor configurado.
 
+`GET /health` comprueba que el Worker puede consultar D1. No habilita CORS, no
+consume rate limits ni invoca proveedores y esta destinado al monitoreo externo.
+
 Ejemplo:
 
 ```sh
