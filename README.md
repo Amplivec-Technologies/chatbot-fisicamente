@@ -149,17 +149,16 @@ persistida y no generan una segunda llamada al proveedor.
 ## Configuracion del tutor
 
 FisicaMente conserva la metodología KiP y el estilo de entrevista clínica del GPT
-original mediante recursos Markdown inmutables y exclusivos del backend. La
-configuración compone la transcripción versionada del prompt original con una
-referencia teórica KiP, siempre después de una regla explícita que da precedencia
-al prompt. La versión activa
-`fisicamente-kip-es-v1+knowledge-in-pieces-es-v1` se envía con el mismo contenido
-a Groq y OpenAI; cada proveedor la ubica en el rol de instrucciones que admite.
+original mediante recursos Markdown versionados y exclusivos del backend. La
+configuración activa combina el prompt V2 con la referencia KiP y una síntesis
+bibliográfica sobre entrevistas clínicas y cambio conceptual. El prompt tiene
+precedencia sobre las referencias. Groq y OpenAI reciben el mismo contenido,
+cada uno en el rol que admite para las instrucciones.
 
-Las pruebas deterministas fijan las huellas de ambos recursos, el orden de
-composición y los payloads de proveedores. Una rúbrica separada define evaluaciones
-probabilísticas sobre respuestas prematuras, preguntas orientadas y agencia
-epistémica; esos casos requieren ejecuciones reales y revisión pedagógica.
+Las pruebas deterministas fijan las huellas, el orden de composición y los
+payloads de proveedores. La V1 se conserva para la comparación con la V2.
+La [guía del backend](apps/backend/README.md#configuración-de-fisicamente) explica
+cómo generar respuestas comparables y aplicar la rúbrica pedagógica.
 
 La interfaz preserva el nombre, la descripción y las tres frases iniciales del
 tutor. La base de conocimiento documental, la búsqueda web, la generación de

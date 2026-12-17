@@ -1,4 +1,6 @@
-import fisicamentePrompt from './prompts/fisicamente-kip-es-v1.md';
+import fisicamentePromptV1 from './prompts/fisicamente-kip-es-v1.md';
+import fisicamentePromptV2 from './prompts/fisicamente-kip-es-v2.md';
+import clinicalInterventions from './references/kip-clinical-interventions-es-v1.md';
 import knowledgeInPieces from './references/knowledge-in-pieces.md';
 import {
   composePedagogicalContext,
@@ -6,7 +8,7 @@ import {
 } from './pedagogical-context';
 
 export const FISICAMENTE_PROMPT = {
-  content: fisicamentePrompt,
+  content: fisicamentePromptV1,
   id: 'fisicamente-kip-es',
   version: 'v1',
 } satisfies PedagogicalResource;
@@ -17,8 +19,26 @@ export const KNOWLEDGE_IN_PIECES_REFERENCE = {
   version: 'v1',
 } satisfies PedagogicalResource;
 
-export const FISICAMENTE_INSTRUCTIONS = composePedagogicalContext(
+const fisicamentePrompt = {
+  content: fisicamentePromptV2,
+  id: 'fisicamente-kip-es',
+  version: 'v2',
+} satisfies PedagogicalResource;
+
+const clinicalInterventionsReference = {
+  content: clinicalInterventions,
+  id: 'kip-clinical-interventions-es',
+  version: 'v1',
+} satisfies PedagogicalResource;
+
+export const FISICAMENTE_INSTRUCTIONS_V1 = composePedagogicalContext(
   FISICAMENTE_PROMPT,
   [KNOWLEDGE_IN_PIECES_REFERENCE],
   'fisicamente-kip-es-v1+knowledge-in-pieces-es-v1',
+);
+
+export const FISICAMENTE_INSTRUCTIONS = composePedagogicalContext(
+  fisicamentePrompt,
+  [KNOWLEDGE_IN_PIECES_REFERENCE, clinicalInterventionsReference],
+  'fisicamente-kip-es-v2+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1',
 );

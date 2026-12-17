@@ -55,21 +55,15 @@ La API queda disponible en `http://localhost:8787`.
 
 ## Configuración de FisicaMente
 
-Las instrucciones y referencias pedagógicas se seleccionan en
-`src/configuration/fisicamente.ts`. La configuración activa compone, en orden
-estable, estos recursos backend:
-
-- `prompts/fisicamente-kip-es-v1.md`: transcripción verificada de las instrucciones
-  del tutor original.
-- `references/knowledge-in-pieces.md`: referencia interna sobre KiP, diseño
-  y resultados empíricos del estudio.
-
-El compositor declara que las instrucciones principales tienen precedencia y que
-las referencias solo amplían su marco interno. La versión activa es
-`fisicamente-kip-es-v1+knowledge-in-pieces-es-v1`. Las pruebas fijan por separado
-el hash de cada recurso y el del contexto compuesto, por lo que modificar cualquiera
-de ellos exige crear y seleccionar una versión nueva para conservar la trazabilidad
-de las conversaciones registradas.
+`src/configuration/fisicamente.ts` compone el prompt activo `fisicamente-kip-es-v2.md`,
+la referencia de base `knowledge-in-pieces.md` y la síntesis con siete fuentes
+`kip-clinical-interventions-es-v1.md`, en ese orden. Las instrucciones principales
+tienen precedencia y las referencias amplían el marco interno del tutor.
+La API registra la versión compuesta
+`fisicamente-kip-es-v2+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1`.
+La composición V1 queda disponible como `FISICAMENTE_INSTRUCTIONS_V1`.
+Las pruebas fijan las huellas de la V1 y de la composición activa para detectar
+cambios que requieran un nuevo identificador de versión.
 
 El contexto en español es independiente del proveedor. `ConversationService` lo
 entrega mediante el contrato `SystemInstructions`: Groq lo transforma en un
@@ -78,22 +72,25 @@ usa Groq y `openai/gpt-oss-120b`. Las pruebas automatizadas validan la composici
 la integridad y la construcción del payload con ese proveedor y con OpenAI; no
 sustituyen una prueba en vivo con credenciales y cuota reales.
 
-La rúbrica versionada
-`evaluations/fisicamente-pedagogical-evaluation-es-v1.md` cubre respuestas directas
-prematuras, preguntas excesivamente orientadas y pérdida de agencia epistémica.
-Su prueba automática verifica la integridad de los casos, no el comportamiento
-probabilístico del modelo. Para evaluar un proveedor o una versión se deben ejecutar
-los casos varias veces, registrar modelo y temperatura, y revisar los indicadores
-de fallo crítico.
+La [rúbrica V2](src/configuration/evaluations/fisicamente-pedagogical-evaluation-es-v2.md)
+conserva los tres casos originales e incorpora seis nuevos. La prueba de integridad
+se ejecuta sin llamar al proveedor. Para obtener respuestas reales comparables
+de ambas versiones, exportá la clave del proveedor y ejecutá, por ejemplo:
 
-Los demás recursos del GPT original fueron relevados, pero su incorporación
-documental queda fuera de este alcance. La futura implementación de
-`KnowledgeSource` debe obtener y versionar estos materiales antes de utilizarlos:
+```sh
+AI_PROVIDER=groq GROQ_MODEL=openai/gpt-oss-120b GROQ_TEMPERATURE=0.2 \
+  GROQ_MAX_COMPLETION_TOKENS=1024 npm run evaluate:pedagogy --workspace @fisicamente/backend
+```
 
-- `ColeoniButelerentrevistasclinicas.pdf`.
+El comando realiza tres ejecuciones por caso y versión por defecto (54 solicitudes);
+podés cambiar la cantidad con `PEDAGOGICAL_EVALUATION_RUNS`. Para OpenAI usá
+`AI_PROVIDER=openai` y las variables `OPENAI_*` equivalentes. El resultado registra
+respuestas y tokens; la comparación pedagógica requiere aplicar manualmente los
+indicadores de la rúbrica.
+
+Entre los recursos del GPT original que aún no están integrados figuran:
+
 - `Kip-AFriendlyIntroductionreprint.pdf`.
-- `PhysRevPhysEducRes.18.010127.pdf`.
-- `PhysRevPhysEducRes.12.020144.pdf`.
 - `[Preprint]Conceptual learning of 2D motion with Portal.pdf`.
 - `Toward an epistemology of physics disessa.pdf`.
 

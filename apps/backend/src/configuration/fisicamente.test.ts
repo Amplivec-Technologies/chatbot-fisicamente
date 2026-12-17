@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FISICAMENTE_INSTRUCTIONS,
+  FISICAMENTE_INSTRUCTIONS_V1,
   FISICAMENTE_PROMPT,
   KNOWLEDGE_IN_PIECES_REFERENCE,
 } from './fisicamente';
@@ -19,7 +20,7 @@ async function fingerprint(content: string): Promise<string> {
 
 describe('FisicaMente configuration', () => {
   it('composes the original prompt and KiP reference with explicit precedence', () => {
-    const { content, version } = FISICAMENTE_INSTRUCTIONS;
+    const { content, version } = FISICAMENTE_INSTRUCTIONS_V1;
 
     expect(version).toBe('fisicamente-kip-es-v1+knowledge-in-pieces-es-v1');
     expect(content).toMatch(/^Regla de precedencia:/);
@@ -52,8 +53,33 @@ describe('FisicaMente configuration', () => {
     expect(await fingerprint(KNOWLEDGE_IN_PIECES_REFERENCE.content)).toBe(
       'fb9d29ee8cb005566603a9450eb51183eef73509c5bc24088de2478ee0e9c72b',
     );
-    expect(await fingerprint(FISICAMENTE_INSTRUCTIONS.content)).toBe(
+    expect(await fingerprint(FISICAMENTE_INSTRUCTIONS_V1.content)).toBe(
       '4c603c53306797be00b06625b382cc375588aeffbfc08519d6d2a001861f4c4f',
+    );
+  });
+
+  it('activates the V2 prompt with both references in order', async () => {
+    const { content, version } = FISICAMENTE_INSTRUCTIONS;
+    const primary =
+      '<instrucciones-principales id="fisicamente-kip-es" version="v2">';
+    const base = '<referencia id="knowledge-in-pieces-es" version="v1">';
+    const clinical =
+      '<referencia id="kip-clinical-interventions-es" version="v1">';
+
+    expect(version).toBe(
+      'fisicamente-kip-es-v2+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1',
+    );
+
+    expect(content).toMatch(/^Regla de precedencia:/);
+    expect(content.indexOf(primary)).toBeGreaterThan(0);
+    expect(content.indexOf(base)).toBeGreaterThan(content.indexOf(primary));
+    expect(content.indexOf(clinical)).toBeGreaterThan(content.indexOf(base));
+    expect(content).toContain(
+      'hasta tres frases breves y una sola pregunta central',
+    );
+
+    expect(await fingerprint(content)).toBe(
+      '154db1bedd9cc5662ff6bcbe5f257a99be2cfc626d030a6c91e102bb6228c32f',
     );
   });
 });

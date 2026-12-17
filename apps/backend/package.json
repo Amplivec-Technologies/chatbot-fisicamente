@@ -9,6 +9,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply chatbot-fisicamente --remote",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
+    "evaluate:pedagogy": "vitest run --mode pedagogy fisicamente-pedagogical-evaluation.test.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
