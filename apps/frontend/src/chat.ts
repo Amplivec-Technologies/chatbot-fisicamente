@@ -12,6 +12,7 @@ interface ChatElements {
   messageList: HTMLElement;
   newConversation: HTMLButtonElement;
   processing: HTMLElement;
+  starters: HTMLElement;
   characterCount: HTMLElement;
   error: HTMLElement;
   retry: HTMLButtonElement;
@@ -46,7 +47,7 @@ function createMessage(
   message.dataset.role = role;
   content.className = 'message-content';
   author.className = 'message-author';
-  author.textContent = role === 'user' ? 'Vos' : 'Asistente Fisicamente';
+  author.textContent = role === 'user' ? 'Vos' : 'Fisic@mente';
   bubble.className = 'message-bubble';
   paragraph.textContent = text;
   bubble.append(paragraph);
@@ -84,6 +85,7 @@ export function initializeChat(
     messageList: getRequiredElement(root, '#message-list'),
     newConversation: getRequiredElement(root, '#new-conversation'),
     processing: getRequiredElement(root, '#message-processing'),
+    starters: getRequiredElement(root, '#conversation-starters'),
     characterCount: getRequiredElement(root, '#character-count'),
     error: getRequiredElement(root, '#message-error'),
     retry: getRequiredElement(root, '#retry-message'),
@@ -109,7 +111,12 @@ export function initializeChat(
   }
 
   if (previousMessages.length > 0) {
+    elements.starters.hidden = true;
     scrollToLatest(elements.messageList);
+  }
+
+  if (failedMessageText !== null) {
+    elements.starters.hidden = true;
   }
 
   const submitMessage = async (): Promise<void> => {
@@ -131,6 +138,7 @@ export function initializeChat(
     elements.input.removeAttribute('aria-invalid');
     const retryingPendingRequest = failedMessageText === messageText;
     const userMessage = createMessage(root, messageText, 'user');
+    elements.starters.hidden = true;
     elements.messageList.append(userMessage);
     elements.input.value = '';
     elements.characterCount.textContent = '0';
@@ -224,6 +232,21 @@ export function initializeChat(
     void submitMessage();
   });
 
+  for (const starter of elements.starters.querySelectorAll<HTMLButtonElement>(
+    '[data-conversation-starter]',
+  )) {
+    starter.addEventListener('click', () => {
+      if (elements.submit.disabled) {
+        return;
+      }
+
+      elements.input.value = starter.textContent?.trim() ?? '';
+      elements.characterCount.textContent =
+        elements.input.value.length.toString();
+      void submitMessage();
+    });
+  }
+
   elements.input.addEventListener('input', () => {
     elements.characterCount.textContent =
       elements.input.value.length.toString();
@@ -259,6 +282,10 @@ export function initializeChat(
     elements.error.textContent = '';
     failedMessageText = null;
     elements.retry.hidden = true;
+    elements.input.value = '';
+    elements.characterCount.textContent = '0';
+    resizeInput(elements.input);
+    elements.starters.hidden = false;
     elements.input.focus();
   });
 }

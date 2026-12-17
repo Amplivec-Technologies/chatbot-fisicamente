@@ -1,8 +1,8 @@
 # Frontend
 
 Aplicación web adaptable del chatbot, desarrollada con Vite y TypeScript sin un
-framework de interfaz. En esta etapa la conversación utiliza una respuesta local
-simulada y no se comunica con la API.
+framework de interfaz. La conversación se comunica con la API configurada y
+preserva la identidad, descripción y frases iniciales de Fisic@mente.
 
 ## Configuracion local
 

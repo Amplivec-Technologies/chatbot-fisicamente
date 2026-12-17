@@ -83,7 +83,7 @@ textarea {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(100% - 28px, 980px);
-  min-height: calc(100dvh - 28px);
+  height: calc(100dvh - 28px);
   margin: 14px auto;
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -192,11 +192,47 @@ textarea {
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   padding: clamp(28px, 5vh, 52px) clamp(20px, 6vw, 72px) 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(157, 176, 194, 0.3) transparent;
 }
 
 .conversation-heading {
   max-width: 620px;
   margin-bottom: 34px;
+}
+
+.conversation-starters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.conversation-starters[hidden] {
+  display: none;
+}
+
+.conversation-starters button {
+  padding: 12px 14px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 173, 115, 0.25);
+  border-radius: 14px;
+  background: rgba(255, 138, 61, 0.07);
+  color: var(--color-text);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-align: left;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 150ms ease;
+}
+
+.conversation-starters button:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 173, 115, 0.6);
+  background: rgba(255, 138, 61, 0.13);
 }
 
 .eyebrow {
@@ -215,7 +251,7 @@ textarea {
   letter-spacing: -0.04em;
 }
 
-.conversation-heading > p:last-child {
+.conversation-description {
   margin: 12px 0 0;
   color: var(--color-muted);
 }
@@ -377,6 +413,7 @@ textarea[aria-invalid='true']::placeholder {
 
 .input-row button:focus-visible,
 .header-actions button:focus-visible,
+.conversation-starters button:focus-visible,
 .brand:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
@@ -446,7 +483,7 @@ textarea[aria-invalid='true']::placeholder {
 @media (max-width: 600px) {
   .chat-shell {
     width: 100%;
-    min-height: 100dvh;
+    height: 100dvh;
     margin: 0;
     border: 0;
     border-radius: 0;
@@ -477,8 +514,23 @@ textarea[aria-invalid='true']::placeholder {
     margin-bottom: 26px;
   }
 
+  .conversation-starters {
+    display: flex;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .conversation-starters button {
+    flex: 0 0 min(78vw, 290px);
+  }
+
   .message {
     max-width: 92%;
+  }
+
+  .message-list {
+    min-height: 0;
   }
 
   .composer-meta p:first-child {

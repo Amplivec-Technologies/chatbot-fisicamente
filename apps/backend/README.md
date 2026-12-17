@@ -50,6 +50,39 @@ npm run dev --workspace @fisicamente/backend
 
 La API queda disponible en `http://localhost:8787`.
 
+## Configuracion de Fisic@mente
+
+Las instrucciones migradas del tutor original se seleccionan en
+`src/configuration/fisicamente.ts`. Cada versión se conserva como un archivo
+independiente dentro de `src/configuration/prompts`; la activa es
+`fisicamente-kip-es-v1`. Su prueba fija el hash del contenido, por lo que cualquier
+cambio de comportamiento exige crear y seleccionar una nueva versión para
+conservar la trazabilidad de las conversaciones registradas.
+
+El prompt en español es independiente del proveedor. `ConversationService` lo
+entrega mediante el contrato `SystemInstructions`: Groq lo transforma en un
+mensaje `system` y OpenAI en un mensaje `developer`. La configuracion inicial se
+configura inicialmente para Groq y `llama-3.3-70b-versatile`. Las pruebas
+automatizadas validan la construcción del payload con ese proveedor y con OpenAI;
+no sustituyen una prueba en vivo con credenciales y cuota reales.
+
+Los recursos del GPT original fueron relevados, pero su incorporación documental
+queda fuera de este alcance. La futura implementación de `KnowledgeSource` debe
+obtener y versionar estos materiales antes de utilizarlos:
+
+- `ColeoniButelerentrevistasclinicas.pdf`.
+- `Kip-AFriendlyIntroductionreprint.pdf`.
+- `PhysRevPhysEducRes.18.010127.pdf`.
+- `PhysRevPhysEducRes.12.020144.pdf`.
+- `[Preprint]Conceptual learning of 2D motion with Portal.pdf`.
+- `Toward an epistemology of physics disessa.pdf`.
+
+Las herramientas originales tampoco se anuncian como disponibles: búsqueda web,
+generación de imágenes e intérprete de código requieren contratos de herramientas,
+ejecución segura y adaptadores específicos por proveedor. La API actual solo
+implementa conversación textual; estas capacidades necesitan desarrollos
+adicionales.
+
 ## Persistencia
 
 Cloudflare D1 fue seleccionado porque proporciona SQLite administrado, soporte

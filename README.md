@@ -146,6 +146,19 @@ proveedor, modelo, tokens, version de instrucciones, referencias de conocimiento
 y errores sanitizados. Los reintentos completados reutilizan la respuesta
 persistida y no generan una segunda llamada al proveedor.
 
+## Configuracion del tutor
+
+Fisic@mente conserva la metodología KiP y el estilo de entrevista clínica del GPT
+original mediante instrucciones centralizadas y versiones inmutables almacenadas
+en `apps/backend/src/configuration/prompts`. La versión activa
+`fisicamente-kip-es-v1` se envía sin cambios de contenido tanto a Groq como a
+OpenAI; cada proveedor la ubica en el rol de instrucciones que admite.
+
+La interfaz preserva el nombre, la descripción y las tres frases iniciales del
+tutor. La base de conocimiento documental, la búsqueda web, la generación de
+imágenes y el intérprete de código fueron relevados pero requieren implementaciones
+adicionales y no se presentan como capacidades disponibles.
+
 ## Gestion de errores
 
 La API devuelve errores normalizados con `code`, `message` y `retryable`. El

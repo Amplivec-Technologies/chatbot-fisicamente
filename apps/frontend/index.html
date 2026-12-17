@@ -6,28 +6,28 @@
     <meta name="theme-color" content="#07111f" />
     <meta
       name="description"
-      content="Interfaz de conversación del asistente virtual de Fisicamente."
+      content="Fisic@mente te ayuda a resolver problemas de física construyendo sentido conceptual y entendiendo la matemática oculta."
     />
-    <title>Asistente | Fisicamente</title>
+    <title>Fisic@mente | Tutor conversacional de física</title>
   </head>
   <body>
     <a class="skip-link" href="#message-input">Ir al campo de mensaje</a>
 
     <main class="chat-shell">
       <header class="app-header">
-        <a class="brand" href="/" aria-label="Fisicamente, inicio">
+        <a class="brand" href="/" aria-label="Fisic@mente, inicio">
           <span class="brand-mark" aria-hidden="true">
             <span></span>
             <span></span>
             <span></span>
           </span>
-          <span class="brand-name">FISICA<span>MENTE</span></span>
+          <span class="brand-name">Fisic<span>@mente</span></span>
         </a>
 
         <div class="header-actions">
           <div class="assistant-status">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>Asistente disponible</span>
+            <span>Tutor disponible</span>
           </div>
           <button id="new-conversation" type="button">
             Nueva conversación
@@ -37,9 +37,28 @@
 
       <section class="conversation" aria-labelledby="conversation-title">
         <div class="conversation-heading">
-          <p class="eyebrow">ESPACIO DE CONSULTA</p>
-          <h1 id="conversation-title">¿En qué podemos ayudarte?</h1>
-          <p>Escribí tu consulta y conversemos.</p>
+          <p class="eyebrow">TUTOR CONVERSACIONAL DE FÍSICA</p>
+          <h1 id="conversation-title">Fisic@mente</h1>
+          <p class="conversation-description">
+            Te ayudo a resolver problemas de física como si fueras un
+            científico. No doy respuestas directas: construimos sentido
+            conceptual junt@s ayudándote a entender la matemática oculta.
+          </p>
+          <div
+            id="conversation-starters"
+            class="conversation-starters"
+            aria-label="Frases para iniciar una conversación"
+          >
+            <button type="button" data-conversation-starter>
+              Hola, ¿me ayudás con un problema?
+            </button>
+            <button type="button" data-conversation-starter>
+              Proponeme un problema desafiante.
+            </button>
+            <button type="button" data-conversation-starter>
+              Proponeme un problema desafiante de cuántica.
+            </button>
+          </div>
         </div>
 
         <div
@@ -53,11 +72,11 @@
           <article class="message message--assistant">
             <div class="avatar" aria-hidden="true">F</div>
             <div class="message-content">
-              <p class="message-author">Asistente Fisicamente</p>
+              <p class="message-author">Fisic@mente</p>
               <div class="message-bubble">
                 <p>
-                  ¡Hola! Soy el asistente virtual de Fisicamente. Contame qué
-                  necesitás y te ayudo a encontrar el próximo paso.
+                  ¿Querés que te proponga un problema o preferís que trabajemos
+                  sobre uno tuyo?
                 </p>
               </div>
             </div>

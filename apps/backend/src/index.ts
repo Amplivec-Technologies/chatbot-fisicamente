@@ -14,6 +14,7 @@ import {
   createAIProvider,
   type ProviderEnvironment,
 } from './providers/provider-selector';
+import { FISICAMENTE_INSTRUCTIONS } from './configuration/fisicamente';
 import { D1ConversationRepository } from './persistence';
 import { handleInternalArchiveRequest } from './internal-archive-api';
 import { consumeProviderAllowance } from './security/provider-usage-limiter';
@@ -366,10 +367,7 @@ function createConversationProcessor(env: Env): ConversationProcessor {
   const provider = createAIProvider(env);
 
   return new ConversationService({
-    instructions: {
-      content: 'Respondé las consultas del chatbot de Fisicamente.',
-      version: 'v1',
-    },
+    instructions: FISICAMENTE_INSTRUCTIONS,
     provider: createRateLimitedProvider(provider, env),
     repository: new D1ConversationRepository(env.DB),
   });

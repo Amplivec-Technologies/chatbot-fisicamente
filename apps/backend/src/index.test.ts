@@ -5,6 +5,7 @@ import {
   ConversationPersistenceError,
   ConversationRequestConflictError,
 } from './conversation';
+import { FISICAMENTE_INSTRUCTIONS } from './configuration/fisicamente';
 import { handleRequest, type ConversationProcessor, type Env } from './index';
 
 const repositoryMocks = vi.hoisted(() => ({
@@ -671,11 +672,19 @@ describe('handleRequest', () => {
     expect(await response.json()).toMatchObject({
       message: { content: 'Respuesta generada por Groq', role: 'assistant' },
       metadata: {
+        instructionVersion: 'fisicamente-kip-es-v1',
         provider: { model: env.GROQ_MODEL, name: 'groq' },
         tokenUsage: { input: 10, output: 5, total: 15 },
       },
     });
     expect(fetchMock).toHaveBeenCalledOnce();
+    const providerRequest = JSON.parse(
+      fetchMock.mock.calls[0][1]?.body as string,
+    ) as { messages: Array<{ content: string; role: string }> };
+    expect(providerRequest.messages[0]).toEqual({
+      content: FISICAMENTE_INSTRUCTIONS.content,
+      role: 'system',
+    });
   });
 
   it('switches to OpenAI without changing the HTTP or conversation flow', async () => {
@@ -727,6 +736,13 @@ describe('handleRequest', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       'https://api.openai.com/v1/chat/completions',
     );
+    const providerRequest = JSON.parse(
+      fetchMock.mock.calls[0][1]?.body as string,
+    ) as { messages: Array<{ content: string; role: string }> };
+    expect(providerRequest.messages[0]).toEqual({
+      content: FISICAMENTE_INSTRUCTIONS.content,
+      role: 'developer',
+    });
   });
 
   it('fails closed when internal access secrets are not configured', async () => {

@@ -6,6 +6,11 @@ import {
 } from './conversation-api';
 
 const chatMarkup = `
+  <div id="conversation-starters">
+    <button type="button" data-conversation-starter>Hola, ¿me ayudás con un problema?</button>
+    <button type="button" data-conversation-starter>Proponeme un problema desafiante.</button>
+    <button type="button" data-conversation-starter>Proponeme un problema desafiante de cuántica.</button>
+  </div>
   <form id="message-form">
     <textarea id="message-input" maxlength="600"></textarea>
     <button type="submit">Enviar</button>
@@ -62,6 +67,27 @@ describe('chat interface', () => {
     expect(client.sendMessage).toHaveBeenCalledWith(
       '¿Cuáles son los horarios?',
     );
+  });
+
+  it('starts a conversation with the selected original phrase', async () => {
+    const client = createClient();
+    initializeChat(document, client);
+    const starters = document.querySelector<HTMLElement>(
+      '#conversation-starters',
+    )!;
+    const quantumStarter = starters.querySelectorAll<HTMLButtonElement>(
+      '[data-conversation-starter]',
+    )[2];
+
+    quantumStarter.click();
+
+    expect(starters.hidden).toBe(true);
+    expect(client.sendMessage).toHaveBeenCalledWith(
+      'Proponeme un problema desafiante de cuántica.',
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-role]')).toHaveLength(2);
+    });
   });
 
   it('shows an accessible error when the API request fails', async () => {
@@ -202,10 +228,16 @@ describe('chat interface', () => {
     initializeChat(document, client);
 
     expect(document.querySelectorAll('[data-role]')).toHaveLength(2);
+    expect(
+      document.querySelector<HTMLElement>('#conversation-starters')?.hidden,
+    ).toBe(true);
     document.querySelector<HTMLButtonElement>('#new-conversation')!.click();
 
     expect(client.startNewConversation).toHaveBeenCalledOnce();
     expect(document.querySelectorAll('[data-role]')).toHaveLength(0);
+    expect(
+      document.querySelector<HTMLElement>('#conversation-starters')?.hidden,
+    ).toBe(false);
   });
 
   it('restores and safely resubmits a pending request', async () => {
@@ -220,6 +252,9 @@ describe('chat interface', () => {
     expect(
       document.querySelector<HTMLTextAreaElement>('#message-input')?.value,
     ).toBe('Pregunta pendiente');
+    expect(
+      document.querySelector<HTMLElement>('#conversation-starters')?.hidden,
+    ).toBe(true);
 
     document.querySelector<HTMLFormElement>('#message-form')!.requestSubmit();
     await vi.waitFor(() => {
