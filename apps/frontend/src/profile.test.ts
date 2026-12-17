@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import page from '../index.html?raw';
 
 describe('FisicaMente profile', () => {
-  it('uses the official name and preserves the description and conversation starters', () => {
+  it('uses the official name and displays the updated profile and attribution', () => {
     const profile = new DOMParser().parseFromString(page, 'text/html');
     const normalizedPage = page.replace(/\s+/g, ' ');
 
@@ -26,12 +26,16 @@ describe('FisicaMente profile', () => {
       'FisicaMente',
     );
     expect(normalizedPage).toContain(
-      'Te ayudo a resolver problemas de física como si fueras un científico.',
+      'Te ayudo a resolver problemas de física construyendo sentido conceptual juntos.',
     );
-    expect(normalizedPage).toContain('Hola, ¿me ayudás con un problema?');
-    expect(normalizedPage).toContain('Proponeme un problema desafiante.');
-    expect(normalizedPage).toContain(
-      'Proponeme un problema desafiante de cuántica.',
+    expect(profile.querySelector('.message-bubble p')?.textContent).toBe(
+      '¿En qué puedo ayudarte?',
     );
+    expect(profile.querySelector('.attribution a')?.getAttribute('href')).toBe(
+      'https://amplivec.com/',
+    );
+    expect(
+      profile.querySelector('link[rel="icon"]')?.getAttribute('href'),
+    ).toBe('/favicon.ico');
   });
 });

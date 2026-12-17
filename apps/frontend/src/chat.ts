@@ -7,6 +7,7 @@ import {
 const MAX_TEXTAREA_HEIGHT = 144;
 
 interface ChatElements {
+  conversation: HTMLElement;
   form: HTMLFormElement;
   input: HTMLTextAreaElement;
   messageList: HTMLElement;
@@ -54,10 +55,12 @@ function createMessage(
   content.append(author, bubble);
 
   if (role === 'assistant') {
-    const avatar = root.createElement('div');
+    const avatar = root.createElement('img');
     avatar.className = 'avatar';
-    avatar.ariaHidden = 'true';
-    avatar.textContent = 'F';
+    avatar.src = '/favicon.ico';
+    avatar.alt = '';
+    avatar.width = 67;
+    avatar.height = 75;
     message.append(avatar);
   }
 
@@ -66,8 +69,8 @@ function createMessage(
   return message;
 }
 
-function scrollToLatest(messageList: HTMLElement): void {
-  messageList.scrollTo({ top: messageList.scrollHeight, behavior: 'smooth' });
+function scrollToLatest(conversation: HTMLElement): void {
+  conversation.scrollTo({ top: conversation.scrollHeight });
 }
 
 function resizeInput(input: HTMLTextAreaElement): void {
@@ -80,6 +83,7 @@ export function initializeChat(
   client: ConversationClient = createConversationClient(),
 ): void {
   const elements: ChatElements = {
+    conversation: getRequiredElement(root, '#conversation'),
     form: getRequiredElement(root, '#message-form'),
     input: getRequiredElement(root, '#message-input'),
     messageList: getRequiredElement(root, '#message-list'),
@@ -112,7 +116,7 @@ export function initializeChat(
 
   if (previousMessages.length > 0) {
     elements.starters.hidden = true;
-    scrollToLatest(elements.messageList);
+    scrollToLatest(elements.conversation);
   }
 
   if (failedMessageText !== null) {
@@ -148,7 +152,7 @@ export function initializeChat(
     elements.processing.hidden = false;
     elements.retry.hidden = true;
     resizeInput(elements.input);
-    scrollToLatest(elements.messageList);
+    scrollToLatest(elements.conversation);
 
     try {
       const response = retryingPendingRequest
@@ -157,7 +161,7 @@ export function initializeChat(
       elements.messageList.append(
         createMessage(root, response.content, response.role),
       );
-      scrollToLatest(elements.messageList);
+      scrollToLatest(elements.conversation);
       failedMessageText = null;
     } catch (error) {
       userMessage.remove();
@@ -197,7 +201,7 @@ export function initializeChat(
     elements.retry.hidden = true;
     elements.processing.hidden = false;
     resizeInput(elements.input);
-    scrollToLatest(elements.messageList);
+    scrollToLatest(elements.conversation);
 
     try {
       const response = await client.retryLastMessage();
@@ -205,7 +209,7 @@ export function initializeChat(
         createMessage(root, response.content, response.role),
       );
       failedMessageText = null;
-      scrollToLatest(elements.messageList);
+      scrollToLatest(elements.conversation);
     } catch (error) {
       userMessage.remove();
       elements.input.value = messageText;
@@ -286,6 +290,7 @@ export function initializeChat(
     elements.characterCount.textContent = '0';
     resizeInput(elements.input);
     elements.starters.hidden = false;
+    elements.conversation.scrollTo({ top: 0 });
     elements.input.focus();
   });
 }

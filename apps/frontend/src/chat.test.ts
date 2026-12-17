@@ -1,27 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import page from '../index.html?raw';
 import { initializeChat } from './chat';
 import {
   ConversationApiError,
   type ConversationClient,
 } from './conversation-api';
 
-const chatMarkup = `
-  <div id="conversation-starters">
-    <button type="button" data-conversation-starter>Hola, ¿me ayudás con un problema?</button>
-    <button type="button" data-conversation-starter>Proponeme un problema desafiante.</button>
-    <button type="button" data-conversation-starter>Proponeme un problema desafiante de cuántica.</button>
-  </div>
-  <form id="message-form">
-    <textarea id="message-input" maxlength="600"></textarea>
-    <button type="submit">Enviar</button>
-    <button id="new-conversation" type="button">Nueva conversación</button>
-    <span id="character-count">0</span>
-    <p id="message-processing" hidden></p>
-    <p id="message-error"></p>
-    <button id="retry-message" type="button" hidden>Reintentar</button>
-  </form>
-  <div id="message-list"></div>
-`;
+const chatMarkup = new DOMParser().parseFromString(page, 'text/html').body
+  .innerHTML;
 
 function createClient(): ConversationClient {
   return {
@@ -73,26 +59,36 @@ describe('chat interface', () => {
     );
   });
 
-  it('starts a conversation with the selected original phrase', async () => {
-    const client = createClient();
-    initializeChat(document, client);
-    const starters = document.querySelector<HTMLElement>(
-      '#conversation-starters',
-    )!;
-    const quantumStarter = starters.querySelectorAll<HTMLButtonElement>(
-      '[data-conversation-starter]',
-    )[2];
+  it.each([
+    [0, '¿Me ayudás con un problema?'],
+    [1, 'Quiero entender un concepto'],
+    [2, 'Proponeme un problema'],
+  ])(
+    'sends the displayed text for starter %i',
+    async (index, expectedMessage) => {
+      const client = createClient();
+      initializeChat(document, client);
 
-    quantumStarter.click();
+      const starters = document.querySelector<HTMLElement>(
+        '#conversation-starters',
+      )!;
 
-    expect(starters.hidden).toBe(true);
-    expect(client.sendMessage).toHaveBeenCalledWith(
-      'Proponeme un problema desafiante de cuántica.',
-    );
-    await vi.waitFor(() => {
-      expect(document.querySelectorAll('[data-role]')).toHaveLength(2);
-    });
-  });
+      const buttons = starters.querySelectorAll<HTMLButtonElement>(
+        '[data-conversation-starter]',
+      );
+
+      buttons[index].click();
+
+      expect(starters.hidden).toBe(true);
+      expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        expectedMessage,
+      );
+
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('[data-role]')).toHaveLength(2);
+      });
+    },
+  );
 
   it('shows an accessible error when the API request fails', async () => {
     const client: ConversationClient = {
