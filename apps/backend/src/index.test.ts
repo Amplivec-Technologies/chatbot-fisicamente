@@ -14,8 +14,17 @@ const repositoryMocks = vi.hoisted(() => ({
   findRequest: vi.fn(),
   startRequest: vi.fn(),
 }));
+const archiveMocks = vi.hoisted(() => ({
+  getById: vi.fn(),
+  list: vi.fn(),
+}));
 
 vi.mock('./persistence', () => ({
+  ConversationArchiveLimitError: class extends Error {},
+  D1ConversationArchive: class {
+    getById = archiveMocks.getById;
+    list = archiveMocks.list;
+  },
   D1ConversationRepository: class {
     completeRequest = repositoryMocks.completeRequest;
     failRequest = repositoryMocks.failRequest;
@@ -39,6 +48,8 @@ const env: Env = {
   GROQ_API_KEY: 'test-api-key',
   GROQ_MAX_COMPLETION_TOKENS: '1024',
   GROQ_MODEL: 'test-model',
+  EXPORT_PSEUDONYM_KEY: 'export-pseudonym-key-with-at-least-32-characters',
+  INTERNAL_API_TOKEN: 'internal-api-token-with-at-least-32-characters',
   PROVIDER_USAGE_LIMITER: providerUsageNamespace,
   REQUEST_RATE_LIMITER: { limit: rateLimit },
 };
@@ -77,6 +88,11 @@ describe('handleRequest', () => {
     repositoryMocks.findById.mockReset().mockResolvedValue(null);
     repositoryMocks.findRequest.mockReset().mockResolvedValue(null);
     repositoryMocks.startRequest.mockReset().mockResolvedValue(true);
+    archiveMocks.getById.mockReset().mockResolvedValue(null);
+    archiveMocks.list.mockReset().mockResolvedValue({
+      conversations: [],
+      nextCursor: null,
+    });
   });
 
   afterEach(() => {
@@ -711,5 +727,250 @@ describe('handleRequest', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       'https://api.openai.com/v1/chat/completions',
     );
+  });
+
+  it('fails closed when internal access secrets are not configured', async () => {
+    const response = await handleRequest(
+      new Request('https://api.example.com/internal/conversations'),
+      {
+        ...env,
+        EXPORT_PSEUDONYM_KEY: undefined,
+        INTERNAL_API_TOKEN: undefined,
+      },
+    );
+
+    expect(response.status).toBe(503);
+    expect(archiveMocks.list).not.toHaveBeenCalled();
+  });
+
+  it('requires a valid bearer token before querying historical data', async () => {
+    const response = await handleRequest(
+      new Request('https://api.example.com/internal/conversations', {
+        headers: { Authorization: 'Bearer invalid-token' },
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('WWW-Authenticate')).toBe('Bearer');
+    expect(archiveMocks.list).not.toHaveBeenCalled();
+  });
+
+  it('validates and passes internal conversation filters to the archive', async () => {
+    const response = await handleRequest(
+      new Request(
+        'https://api.example.com/internal/conversations?from=2026-12-01&provider=groq&model=test-model&instructionVersion=v1&session=session-1&limit=20',
+        {
+          headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+        },
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(archiveMocks.list).toHaveBeenCalledWith({
+      cursor: undefined,
+      filterFingerprint: expect.any(String),
+      from: '2026-12-01T00:00:00.000Z',
+      instructionVersion: 'v1',
+      limit: 20,
+      model: 'test-model',
+      provider: 'groq',
+      sessionId: 'session-1',
+      to: undefined,
+    });
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('never enables CORS for internal endpoints', async () => {
+    const response = await handleRequest(
+      new Request('https://api.example.com/internal/conversations', {
+        headers: {
+          Authorization: `Bearer ${env.INTERNAL_API_TOKEN}`,
+          Origin: env.ALLOWED_ORIGIN!,
+        },
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+
+  it('encrypts pagination state and restores it on the next request', async () => {
+    const basePaginationState = {
+      createdAt: '2026-12-17T10:00:00.000Z',
+      id: 'sensitive-conversation-id',
+      snapshotAt: '2026-12-17T11:00:00.000Z',
+    };
+    archiveMocks.list
+      .mockImplementationOnce((filters) => {
+        const paginationState = {
+          ...basePaginationState,
+          filterFingerprint: filters.filterFingerprint,
+        };
+        return Promise.resolve({
+          conversations: [],
+          nextCursor: paginationState,
+          snapshotAt: basePaginationState.snapshotAt,
+        });
+      })
+      .mockResolvedValueOnce({ conversations: [], nextCursor: null });
+    const firstResponse = await handleRequest(
+      new Request('https://api.example.com/internal/conversations?limit=1', {
+        headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+      }),
+      env,
+    );
+    const firstBody = (await firstResponse.json()) as { nextCursor: string };
+
+    expect(firstBody.nextCursor).not.toContain('sensitive-conversation-id');
+
+    const secondResponse = await handleRequest(
+      new Request(
+        `https://api.example.com/internal/conversations?limit=1&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+        {
+          headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+        },
+      ),
+      env,
+    );
+
+    expect(secondResponse.status).toBe(200);
+    expect(archiveMocks.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cursor: {
+          ...basePaginationState,
+          filterFingerprint: expect.any(String),
+        },
+      }),
+    );
+
+    const changedFilterResponse = await handleRequest(
+      new Request(
+        `https://api.example.com/internal/conversations?limit=1&provider=groq&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+        {
+          headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+        },
+      ),
+      env,
+    );
+
+    expect(changedFilterResponse.status).toBe(400);
+    expect(archiveMocks.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects invalid or unknown archive query parameters', async () => {
+    const response = await handleRequest(
+      new Request(
+        'https://api.example.com/internal/conversations?limit=101&unexpected=true',
+        {
+          headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+        },
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(archiveMocks.list).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-ISO and impossible archive dates', async () => {
+    for (const from of ['12/01/2026', '2026-02-30']) {
+      const response = await handleRequest(
+        new Request(
+          `https://api.example.com/internal/conversations?from=${encodeURIComponent(from)}`,
+          {
+            headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+          },
+        ),
+        env,
+      );
+
+      expect(response.status).toBe(400);
+    }
+
+    expect(archiveMocks.list).not.toHaveBeenCalled();
+  });
+
+  it('rejects exports that exceed aggregate history limits', async () => {
+    archiveMocks.list.mockResolvedValue({
+      conversations: [
+        {
+          conversationId: 'conversation-1',
+          messageCount: 1_001,
+          requestCount: 1,
+        },
+      ],
+      nextCursor: null,
+    });
+    const response = await handleRequest(
+      new Request('https://api.example.com/internal/export', {
+        headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(413);
+    expect(archiveMocks.getById).not.toHaveBeenCalled();
+  });
+
+  it('exports complete conversations without their original identifiers', async () => {
+    archiveMocks.list.mockResolvedValue({
+      conversations: [{ conversationId: 'sensitive-conversation-id' }],
+      nextCursor: null,
+    });
+    archiveMocks.getById.mockResolvedValue({
+      conversationId: 'sensitive-conversation-id',
+      createdAt: '2026-12-17T10:00:00.000Z',
+      messages: [
+        {
+          content: 'Research message',
+          recordedAt: '2026-12-17T10:00:00.000Z',
+          requestId: 'sensitive-request-id',
+          role: 'user',
+          sequence: 0,
+        },
+      ],
+      requests: [
+        {
+          error: null,
+          finishedAt: '2026-12-17T10:00:01.000Z',
+          instructionVersion: 'v1',
+          knowledgeResources: [
+            {
+              metadata: { version: '1' },
+              position: 0,
+              resourceId: 'sensitive-resource-id',
+            },
+          ],
+          provider: { model: 'test-model', name: 'groq' },
+          recordedAt: '2026-12-17T10:00:00.000Z',
+          requestId: 'sensitive-request-id',
+          status: 'completed',
+          tokenUsage: { input: 1, output: 1, total: 2 },
+        },
+      ],
+      sessionId: 'sensitive-session-id',
+      updatedAt: '2026-12-17T10:00:01.000Z',
+    });
+    const response = await handleRequest(
+      new Request('https://api.example.com/internal/export?format=ndjson', {
+        headers: { Authorization: `Bearer ${env.INTERNAL_API_TOKEN}` },
+      }),
+      env,
+    );
+    const body = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toContain(
+      'application/x-ndjson',
+    );
+    expect(body).toContain('Research message');
+    expect(body).not.toContain('sensitive-conversation-id');
+    expect(body).not.toContain('sensitive-request-id');
+    expect(body).not.toContain('sensitive-resource-id');
+    expect(body).not.toContain('sensitive-session-id');
   });
 });

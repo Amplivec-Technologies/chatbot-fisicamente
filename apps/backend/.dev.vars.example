@@ -5,6 +5,9 @@ GROQ_API_KEY=replace-with-local-secret
 GROQ_MODEL=llama-3.3-70b-versatile
 GROQ_TEMPERATURE=0.2
 GROQ_MAX_COMPLETION_TOKENS=1024
+# Generate independent values of at least 32 random characters for internal access.
+INTERNAL_API_TOKEN=replace-with-a-long-random-internal-token
+EXPORT_PSEUDONYM_KEY=replace-with-a-different-long-random-key
 # To use OpenAI, set AI_PROVIDER=openai and uncomment its configuration.
 # OPENAI_API_KEY=replace-with-local-secret
 # OPENAI_MODEL=gpt-4.1-mini

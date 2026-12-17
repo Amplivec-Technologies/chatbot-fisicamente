@@ -15,6 +15,7 @@ import {
   type ProviderEnvironment,
 } from './providers/provider-selector';
 import { D1ConversationRepository } from './persistence';
+import { handleInternalArchiveRequest } from './internal-archive-api';
 import { consumeProviderAllowance } from './security/provider-usage-limiter';
 
 export { ProviderUsageLimiter } from './security/provider-usage-limiter';
@@ -22,6 +23,8 @@ export { ProviderUsageLimiter } from './security/provider-usage-limiter';
 export interface Env extends ProviderEnvironment {
   ALLOWED_ORIGIN?: string;
   DB: D1Database;
+  EXPORT_PSEUDONYM_KEY?: string;
+  INTERNAL_API_TOKEN?: string;
   PROVIDER_USAGE_LIMITER: DurableObjectNamespace;
   REQUEST_RATE_LIMITER: RateLimit;
 }
@@ -82,6 +85,12 @@ export async function handleRequest(
 ): Promise<Response> {
   const responseHeaders = getResponseHeaders(request, env);
   const url = new URL(request.url);
+
+  if (url.pathname === '/internal' || url.pathname.startsWith('/internal/')) {
+    responseHeaders.delete('Access-Control-Allow-Origin');
+    responseHeaders.delete('Vary');
+    return handleInternalArchiveRequest(request, env, responseHeaders);
+  }
 
   if (getAllowedOrigins(env).length === 0) {
     return createErrorResponse(

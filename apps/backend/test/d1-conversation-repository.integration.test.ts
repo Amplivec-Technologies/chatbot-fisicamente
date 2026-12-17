@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import initialMigration from '../migrations/0001_initial.sql?raw';
 import requestIntegrityMigration from '../migrations/0002_request_integrity.sql?raw';
 import recordingMigration from '../migrations/0003_conversation_recording.sql?raw';
+import archiveMigration from '../migrations/0004_archive_queries.sql?raw';
+import sessionArchiveMigration from '../migrations/0005_session_archive_queries.sql?raw';
 import {
   ConversationService,
   type AIProvider,
@@ -368,7 +370,13 @@ function createResponse() {
 
 async function applyMigrations(): Promise<void> {
   await database.batch(
-    [initialMigration, requestIntegrityMigration, recordingMigration]
+    [
+      initialMigration,
+      requestIntegrityMigration,
+      recordingMigration,
+      archiveMigration,
+      sessionArchiveMigration,
+    ]
       .join('\n')
       .split(';')
       .map((statement) => statement.trim())

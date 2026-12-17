@@ -90,6 +90,72 @@ D1. De los recursos de conocimiento solo se almacenan identificadores, orden y
 metadatos de version; su contenido no se duplica. Los errores se reducen a codigo,
 origen y condicion de reintento para evitar persistir causas o credenciales.
 
+## Acceso historico interno
+
+Los registros historicos solo se exponen mediante endpoints internos `GET`:
+
+- `GET /internal/conversations` devuelve resumenes paginados.
+- `GET /internal/conversations/{conversationId}` reconstruye una conversacion
+  completa con mensajes, solicitudes, metadata y recursos en orden cronologico.
+- `GET /internal/export` descarga conversaciones completas en JSON o NDJSON.
+
+Estos endpoints no habilitan CORS y requieren `Authorization: Bearer <token>`.
+Tambien aplican el rate limit por visitante y fallan de forma cerrada si falta
+alguno de los secretos. Configurar valores aleatorios independientes de al menos
+32 caracteres, nunca variables versionadas:
+
+```sh
+openssl rand -base64 48
+npx wrangler secret put INTERNAL_API_TOKEN --config apps/backend/wrangler.jsonc
+npx wrangler secret put EXPORT_PSEUDONYM_KEY --config apps/backend/wrangler.jsonc
+```
+
+`INTERNAL_API_TOKEN` autoriza las consultas. `EXPORT_PSEUDONYM_KEY` genera
+seudonimos HMAC estables y cifra los cursores opacos; no debe reutilizarse como
+token. Rotar el token revoca inmediatamente el valor anterior. Rotar la clave de
+seudonimos impide vincular exportaciones nuevas con seudonimos anteriores, por lo
+que debe hacerse como cambio controlado y descartar cursores emitidos previamente.
+
+Las consultas de lista y exportacion aceptan estos parametros opcionales:
+
+- `from` y `to`: fechas ISO 8601; el limite inicial es inclusivo y el final
+  exclusivo, aplicados al timestamp de la solicitud.
+- `session`: identificador seudonimo exacto de sesion.
+- `provider`, `model` e `instructionVersion`: metadata exacta de solicitud.
+- `limit`: entre 1 y 100 para resumenes, o entre 1 y 10 para exportaciones.
+- `cursor`: valor opaco devuelto en `nextCursor`; no debe modificarse.
+- `format`: solo para exportacion, `json` (predeterminado) o `ndjson`.
+
+Cada cursor conserva un instante de corte y pagina por la fecha inmutable de
+creacion, de modo que nuevas conversaciones o actualizaciones concurrentes no
+omitan elementos del conjunto iniciado. Para proteger la memoria del Worker, una
+conversacion individual no puede superar 1.000 mensajes, 500 solicitudes o 1.000
+recursos por lectura, ni 8 MB de contenido persistido; una pagina de exportacion
+tampoco puede superar en conjunto 1.000 mensajes, 500 solicitudes, 1.000 recursos
+u 8 MB. Se debe reducir el filtro o procesar paginas mas pequenas ante
+`archive_limit_exceeded`.
+
+Ejemplo de consulta autorizada:
+
+```sh
+curl "https://chatbot-fisicamente-api.example/internal/conversations?provider=groq&limit=20" \
+  --header "Authorization: Bearer $INTERNAL_API_TOKEN"
+```
+
+Ejemplo de exportacion paginada:
+
+```sh
+curl "https://chatbot-fisicamente-api.example/internal/export?format=ndjson&from=2026-12-01T00:00:00Z&limit=10" \
+  --header "Authorization: Bearer $INTERNAL_API_TOKEN" \
+  --output conversations.ndjson
+```
+
+La exportacion sustituye los identificadores de sesion, conversacion, solicitud y
+recurso por seudonimos. El contenido de mensajes se conserva para investigacion y
+puede contener datos introducidos por usuarios; el archivo debe mantenerse cifrado,
+compartirse solo con personal autorizado y eliminarse segun la politica aplicable.
+No se deben registrar tokens, cursores ni cuerpos exportados en logs o tickets.
+
 ## Errores y reintentos
 
 Las respuestas fallidas usan un contrato estable:
