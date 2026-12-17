@@ -89,9 +89,13 @@ export class ChatCompletionsProvider implements AIProvider {
         signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MILLISECONDS),
       });
     } catch (error) {
+      const timedOut = isTimeoutError(error);
+
       throw new AIProviderError(
-        'network',
-        'Could not connect to the AI provider',
+        timedOut ? 'timeout' : 'network',
+        timedOut
+          ? 'The AI provider request timed out'
+          : 'Could not connect to the AI provider',
         {
           cause: error,
           provider: this.#providerName,
@@ -109,11 +113,30 @@ export class ChatCompletionsProvider implements AIProvider {
     try {
       body = await response.json();
     } catch (error) {
+      if (isTimeoutError(error)) {
+        throw new AIProviderError(
+          'timeout',
+          'The AI provider request timed out',
+          {
+            cause: error,
+            provider: this.#providerName,
+            retryable: true,
+          },
+        );
+      }
+
       throw createUnexpectedResponseError(this.#providerName, error);
     }
 
     return normalizeResponse(body, this.#providerName);
   }
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || error.name === 'AbortError')
+  );
 }
 
 function createMessages(

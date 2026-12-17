@@ -46,3 +46,14 @@ Para ejecutar solamente las pruebas automatizadas:
 ```sh
 npm run test --workspace @fisicamente/frontend
 ```
+
+## Estados y errores
+
+La interfaz bloquea envios duplicados mientras una consulta esta en proceso y
+muestra un indicador accesible. Los errores del backend se traducen a mensajes
+comprensibles sin mostrar detalles internos.
+
+Las solicitudes vencen a los 100 segundos. Cuando el contrato indica
+`retryable: true`, la interfaz ofrece **Reintentar** y reutiliza el mismo
+`requestId`; no se realizan reintentos automaticos. Esto permite recuperar una
+respuesta ya procesada sin duplicar mensajes ni consumo del proveedor.

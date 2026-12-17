@@ -11,6 +11,7 @@ import {
 } from './contracts';
 import {
   ConversationRequestConflictError,
+  ConversationPersistenceError,
   ConversationService,
 } from './conversation-service';
 import type {
@@ -211,7 +212,11 @@ describe('ConversationService', () => {
     async (status) => {
       const provider = createProvider();
       const repository = createRepository({
-        findRequest: vi.fn().mockResolvedValue({ status }),
+        findRequest: vi
+          .fn()
+          .mockResolvedValue(
+            status === 'failed' ? { retryable: false, status } : { status },
+          ),
       });
       const service = new ConversationService({
         instructions: { content: 'Be concise.', version: 'v2' },
@@ -225,6 +230,48 @@ describe('ConversationService', () => {
       expect(provider.generate).not.toHaveBeenCalled();
     },
   );
+
+  it('reopens a failed request when it is explicitly retryable', async () => {
+    const provider = createProvider();
+    const repository = createRepository({
+      findRequest: vi
+        .fn()
+        .mockResolvedValueOnce({ retryable: true, status: 'failed' }),
+    });
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+      repository,
+    });
+
+    await expect(service.process(request)).resolves.toMatchObject({
+      requestId: request.requestId,
+    });
+    expect(repository.startRequest).toHaveBeenCalledOnce();
+    expect(provider.generate).toHaveBeenCalledOnce();
+  });
+
+  it('normalizes repository failures without exposing their cause', async () => {
+    const provider = createProvider();
+    const repository = createRepository({
+      findRequest: vi
+        .fn()
+        .mockRejectedValue(new Error('D1 secret connection detail')),
+    });
+    const service = new ConversationService({
+      instructions: { content: 'Be concise.', version: 'v2' },
+      provider,
+      repository,
+    });
+
+    const error = await service
+      .process(request)
+      .catch((failure: unknown) => failure);
+
+    expect(error).toBeInstanceOf(ConversationPersistenceError);
+    expect(error).toMatchObject({ operation: 'find_request' });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
 
   it('records provider error metadata without its sensitive message', async () => {
     const providerError = new AIProviderError(

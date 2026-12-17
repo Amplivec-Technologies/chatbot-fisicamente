@@ -132,7 +132,7 @@ describe('conversation API client', () => {
     const client = createConversationClient('https://api.example.com');
 
     await expect(client.sendMessage('Mensaje sin respuesta')).rejects.toThrow(
-      'La API respondió con estado 500',
+      'No pudimos procesar tu consulta en este momento.',
     );
     expect(client.getMessages()).toEqual([]);
   });
@@ -142,8 +142,111 @@ describe('conversation API client', () => {
     const client = createConversationClient('https://api.example.com');
 
     await expect(client.sendMessage('Hola')).rejects.toThrow(
-      'La API devolvió una respuesta inválida',
+      'La API devolvió una respuesta inválida.',
     );
+  });
+
+  it('retries with the same request identifier after a retryable error', async () => {
+    const requests: PostedRequest[] = [];
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const request = JSON.parse(init?.body as string) as PostedRequest;
+        requests.push(request);
+
+        if (requests.length === 1) {
+          return Response.json(
+            {
+              error: {
+                code: 'provider_unavailable',
+                message: 'Internal message is not displayed',
+                retryable: true,
+              },
+            },
+            { status: 503 },
+          );
+        }
+
+        return Response.json({
+          conversationId: request.conversationId,
+          message: { content: 'Respuesta recuperada', role: 'assistant' },
+          requestId: request.requestId,
+          sessionId: request.sessionId,
+        });
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createConversationClient('https://api.example.com');
+
+    await expect(client.sendMessage('Hola')).rejects.toMatchObject({
+      code: 'provider_unavailable',
+      retryable: true,
+    });
+    await expect(client.retryLastMessage()).resolves.toEqual({
+      content: 'Respuesta recuperada',
+      role: 'assistant',
+    });
+
+    expect(requests[1].requestId).toBe(requests[0].requestId);
+    expect(client.getMessages()).toEqual([
+      { content: 'Hola', role: 'user' },
+      { content: 'Respuesta recuperada', role: 'assistant' },
+    ]);
+  });
+
+  it('prevents simultaneous sends at the client boundary', async () => {
+    let resolveResponse!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveResponse = resolve;
+          }),
+      ),
+    );
+    const client = createConversationClient('https://api.example.com');
+    const first = client.sendMessage('Primero');
+
+    await expect(client.sendMessage('Segundo')).rejects.toMatchObject({
+      code: 'request_in_progress',
+    });
+    const request = JSON.parse(
+      vi.mocked(fetch).mock.calls[0][1]?.body as string,
+    ) as PostedRequest;
+    resolveResponse(
+      Response.json({
+        conversationId: request.conversationId,
+        message: { content: 'Respuesta', role: 'assistant' },
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+      }),
+    );
+    await first;
+  });
+
+  it('restores a retryable request identifier after a page reload', async () => {
+    const requests: PostedRequest[] = [];
+    const failedFetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(JSON.parse(init?.body as string) as PostedRequest);
+        throw new Error('connection lost');
+      },
+    );
+    vi.stubGlobal('fetch', failedFetch);
+    const firstClient = createConversationClient('https://api.example.com');
+    await expect(
+      firstClient.sendMessage('Pregunta pendiente'),
+    ).rejects.toMatchObject({ retryable: true });
+
+    vi.stubGlobal(
+      'fetch',
+      createSuccessfulFetch(requests, ['unused', 'Respuesta recuperada']),
+    );
+    const reloadedClient = createConversationClient('https://api.example.com');
+
+    expect(reloadedClient.getPendingMessage()).toBe('Pregunta pendiente');
+    await reloadedClient.retryLastMessage();
+    expect(requests[1].requestId).toBe(requests[0].requestId);
   });
 });
 

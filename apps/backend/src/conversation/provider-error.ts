@@ -4,6 +4,7 @@ export type AIProviderErrorCode =
   | 'network'
   | 'quota_exceeded'
   | 'rate_limit'
+  | 'timeout'
   | 'unexpected_response'
   | 'unavailable';
 

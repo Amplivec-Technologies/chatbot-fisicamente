@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AIProviderError,
+  ConversationPersistenceError,
   ConversationRequestConflictError,
 } from './conversation';
 import { handleRequest, type ConversationProcessor, type Env } from './index';
@@ -177,6 +178,7 @@ describe('handleRequest', () => {
       error: {
         code: 'security_configuration_invalid',
         message: 'Request cannot be processed securely',
+        retryable: false,
       },
     });
     expect(processor.process).not.toHaveBeenCalled();
@@ -210,7 +212,11 @@ describe('handleRequest', () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
-      error: { code: 'invalid_json', message: 'Invalid JSON' },
+      error: {
+        code: 'invalid_json',
+        message: 'Invalid JSON',
+        retryable: false,
+      },
     });
   });
 
@@ -399,6 +405,7 @@ describe('handleRequest', () => {
       error: {
         code: 'security_control_unavailable',
         message: 'Request cannot be processed securely',
+        retryable: true,
       },
     });
     expect(repositoryMocks.failRequest).toHaveBeenCalledWith({
@@ -448,6 +455,7 @@ describe('handleRequest', () => {
       error: {
         code: 'conversation_failed',
         message: 'The conversation could not be processed',
+        retryable: false,
       },
     });
   });
@@ -471,6 +479,84 @@ describe('handleRequest', () => {
       error: {
         code: 'request_already_processed',
         message: 'The request identifier has already been used',
+        retryable: true,
+      },
+    });
+  });
+
+  it.each([
+    [
+      new AIProviderError('timeout', 'internal timeout detail', {
+        provider: 'groq',
+        retryable: true,
+      }),
+      504,
+      'provider_timeout',
+      true,
+    ],
+    [
+      new AIProviderError('authentication', 'secret credential detail', {
+        provider: 'groq',
+        retryable: false,
+      }),
+      502,
+      'provider_authentication_failed',
+      false,
+    ],
+    [
+      new AIProviderError('unexpected_response', 'invalid upstream payload', {
+        provider: 'groq',
+        retryable: false,
+      }),
+      502,
+      'provider_response_invalid',
+      false,
+    ],
+  ] as const)(
+    'normalizes provider failures without exposing details',
+    async (failure, status, code, retryable) => {
+      const processor: ConversationProcessor = {
+        process: vi.fn().mockRejectedValue(failure),
+      };
+      const request = new Request('https://api.example.com/', {
+        body: JSON.stringify(conversationRequest),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      });
+
+      const response = await handleRequest(request, env, processor);
+      const body = await response.json<{
+        error: { code: string; message: string; retryable: boolean };
+      }>();
+
+      expect(response.status).toBe(status);
+      expect(body.error).toMatchObject({ code, retryable });
+      expect(JSON.stringify(body)).not.toContain(failure.message);
+    },
+  );
+
+  it('normalizes persistence failures as retryable service errors', async () => {
+    const processor: ConversationProcessor = {
+      process: vi.fn().mockRejectedValue(
+        new ConversationPersistenceError('complete_request', {
+          cause: new Error('D1 internal detail'),
+        }),
+      ),
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    const response = await handleRequest(request, env, processor);
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'persistence_unavailable',
+        message: 'The request could not be stored safely',
+        retryable: true,
       },
     });
   });
@@ -499,8 +585,9 @@ describe('handleRequest', () => {
     expect(response.status).toBe(429);
     expect(responseBody).toEqual({
       error: {
-        code: 'provider_limit_exceeded',
-        message: 'The provider consumption limit was reached',
+        code: 'provider_quota_exceeded',
+        message: 'The provider quota was exhausted',
+        retryable: false,
       },
     });
     expect(JSON.stringify(responseBody)).not.toContain('secret account');
@@ -524,11 +611,12 @@ describe('handleRequest', () => {
     const response = await handleRequest(request, invalidEnv);
     const body = await response.json();
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(503);
     expect(body).toEqual({
       error: {
-        code: 'conversation_failed',
-        message: 'The conversation could not be processed',
+        code: 'service_configuration_invalid',
+        message: 'The service is not configured correctly',
+        retryable: false,
       },
     });
     expect(JSON.stringify(body)).not.toContain('secret-openai-key');

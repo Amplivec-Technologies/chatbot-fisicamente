@@ -29,6 +29,7 @@ const PROCESSING_LEASE_MILLISECONDS = 120_000;
 
 interface RequestRow extends MetadataRow {
   assistant_content: string | null;
+  error_retryable: number | null;
   recorded_at: string;
   request_id: string;
   status: 'completed' | 'failed' | 'processing';
@@ -110,6 +111,7 @@ export class D1ConversationRepository implements ConversationRepository {
           requests.output_tokens,
           requests.total_tokens,
           requests.recorded_at,
+          requests.error_retryable,
           messages.content AS assistant_content
         FROM requests
         LEFT JOIN messages
@@ -144,11 +146,13 @@ export class D1ConversationRepository implements ConversationRepository {
         source: 'conversation',
       });
 
-      return { status: 'failed' };
+      return { retryable: true, status: 'failed' };
     }
 
     if (recorded.status !== 'completed') {
-      return { status: recorded.status };
+      return recorded.status === 'failed'
+        ? { retryable: recorded.error_retryable === 1, status: 'failed' }
+        : { status: 'processing' };
     }
 
     if (recorded.assistant_content === null) {
@@ -216,7 +220,20 @@ export class D1ConversationRepository implements ConversationRepository {
               SELECT 1 FROM requests
               WHERE conversation_id = ? AND status = 'processing'
             )
-            ON CONFLICT (id) DO NOTHING`,
+            ON CONFLICT (id) DO UPDATE SET
+              status = 'processing', recorded_at = excluded.recorded_at,
+              finished_at = NULL, error_code = NULL, error_source = NULL,
+              error_retryable = NULL
+            WHERE
+              requests.conversation_id = excluded.conversation_id AND
+              requests.session_id = excluded.session_id AND
+              requests.instruction_version = excluded.instruction_version AND
+              requests.status = 'failed' AND requests.error_retryable = 1 AND
+              EXISTS (
+                SELECT 1 FROM messages
+                WHERE
+                  request_id = requests.id AND role = 'user' AND content = ?
+              )`,
           )
           .bind(
             request.requestId,
@@ -225,6 +242,7 @@ export class D1ConversationRepository implements ConversationRepository {
             request.instructionVersion,
             recordedAt,
             request.conversationId,
+            request.message,
           ),
         this.#database
           .prepare(

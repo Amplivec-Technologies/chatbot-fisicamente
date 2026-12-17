@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeChat } from './chat';
-import type { ConversationClient } from './conversation-api';
+import {
+  ConversationApiError,
+  type ConversationClient,
+} from './conversation-api';
 
 const chatMarkup = `
   <form id="message-form">
@@ -8,7 +11,9 @@ const chatMarkup = `
     <button type="submit">Enviar</button>
     <button id="new-conversation" type="button">Nueva conversación</button>
     <span id="character-count">0</span>
+    <p id="message-processing" hidden></p>
     <p id="message-error"></p>
+    <button id="retry-message" type="button" hidden>Reintentar</button>
   </form>
   <div id="message-list"></div>
 `;
@@ -16,6 +21,11 @@ const chatMarkup = `
 function createClient(): ConversationClient {
   return {
     getMessages: vi.fn().mockReturnValue([]),
+    getPendingMessage: vi.fn().mockReturnValue(null),
+    retryLastMessage: vi.fn().mockResolvedValue({
+      content: 'Respuesta reintentada',
+      role: 'assistant',
+    }),
     sendMessage: vi.fn().mockResolvedValue({
       content: 'Respuesta desde la API',
       role: 'assistant',
@@ -57,6 +67,8 @@ describe('chat interface', () => {
   it('shows an accessible error when the API request fails', async () => {
     const client: ConversationClient = {
       getMessages: vi.fn().mockReturnValue([]),
+      getPendingMessage: vi.fn().mockReturnValue(null),
+      retryLastMessage: vi.fn(),
       sendMessage: vi.fn().mockRejectedValue(new Error('Network error')),
       startNewConversation: vi.fn(),
     };
@@ -75,6 +87,68 @@ describe('chat interface', () => {
     expect(input!.disabled).toBe(false);
     expect(input!.value).toBe('Hola');
     expect(document.querySelector('[data-role="user"]')).toBeNull();
+  });
+
+  it('shows processing state and prevents duplicate submissions', async () => {
+    let resolveResponse!: (value: {
+      content: string;
+      role: 'assistant';
+    }) => void;
+    const client = createClient();
+    vi.mocked(client.sendMessage).mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve;
+      }),
+    );
+    initializeChat(document, client);
+    const form = document.querySelector<HTMLFormElement>('#message-form')!;
+    const input =
+      document.querySelector<HTMLTextAreaElement>('#message-input')!;
+    input.value = 'Hola';
+
+    form.requestSubmit();
+    form.requestSubmit();
+
+    expect(
+      document.querySelector<HTMLElement>('#message-processing')?.hidden,
+    ).toBe(false);
+    expect(client.sendMessage).toHaveBeenCalledOnce();
+    resolveResponse({ content: 'Respuesta', role: 'assistant' });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector<HTMLElement>('#message-processing')?.hidden,
+      ).toBe(true);
+    });
+  });
+
+  it('retries a retryable failure without sending a new message', async () => {
+    const client = createClient();
+    vi.mocked(client.sendMessage).mockRejectedValue(
+      new ConversationApiError(
+        'provider_unavailable',
+        'El servicio no está disponible temporalmente. Podés reintentar.',
+        { retryable: true, status: 503 },
+      ),
+    );
+    initializeChat(document, client);
+    const form = document.querySelector<HTMLFormElement>('#message-form')!;
+    const input =
+      document.querySelector<HTMLTextAreaElement>('#message-input')!;
+    input.value = 'Hola';
+    form.requestSubmit();
+
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector<HTMLButtonElement>('#retry-message')?.hidden,
+      ).toBe(false);
+    });
+    document.querySelector<HTMLButtonElement>('#retry-message')!.click();
+
+    await vi.waitFor(() => {
+      expect(client.retryLastMessage).toHaveBeenCalledOnce();
+    });
+    expect(client.sendMessage).toHaveBeenCalledOnce();
+    expect(document.querySelectorAll('[data-role="user"]')).toHaveLength(1);
   });
 
   it('does not send an empty message and exposes an accessible error', () => {
@@ -132,5 +206,25 @@ describe('chat interface', () => {
 
     expect(client.startNewConversation).toHaveBeenCalledOnce();
     expect(document.querySelectorAll('[data-role]')).toHaveLength(0);
+  });
+
+  it('restores and safely resubmits a pending request', async () => {
+    const client = createClient();
+    vi.mocked(client.getPendingMessage).mockReturnValue('Pregunta pendiente');
+
+    initializeChat(document, client);
+
+    expect(
+      document.querySelector<HTMLButtonElement>('#retry-message')?.hidden,
+    ).toBe(false);
+    expect(
+      document.querySelector<HTMLTextAreaElement>('#message-input')?.value,
+    ).toBe('Pregunta pendiente');
+
+    document.querySelector<HTMLFormElement>('#message-form')!.requestSubmit();
+    await vi.waitFor(() => {
+      expect(client.retryLastMessage).toHaveBeenCalledOnce();
+    });
+    expect(client.sendMessage).not.toHaveBeenCalled();
   });
 });

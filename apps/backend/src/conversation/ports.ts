@@ -61,7 +61,8 @@ export interface ConversationRequestFailure {
 
 export type RecordedConversationRequest =
   | { status: 'completed'; response: ConversationResponse }
-  | { status: 'failed' | 'processing' };
+  | { status: 'failed'; retryable: boolean }
+  | { status: 'processing' };
 
 export interface KnowledgeRequest {
   conversationId: string;

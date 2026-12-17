@@ -29,13 +29,40 @@ interface ConversationResponse {
 interface ConversationState {
   conversationId: string;
   messages: ConversationMessage[];
+  pendingRequest?: ConversationRequest;
   sessionId: string;
 }
 
 export interface ConversationClient {
   getMessages(): readonly ConversationMessage[];
+  getPendingMessage(): string | null;
+  retryLastMessage(): Promise<ConversationMessage>;
   sendMessage(message: string): Promise<ConversationMessage>;
   startNewConversation(): void;
+}
+
+export class ConversationApiError extends Error {
+  readonly code: string;
+  readonly retryAfterSeconds?: number;
+  readonly retryable: boolean;
+  readonly status?: number;
+
+  constructor(
+    code: string,
+    message: string,
+    options: {
+      retryAfterSeconds?: number;
+      retryable: boolean;
+      status?: number;
+    },
+  ) {
+    super(message);
+    this.name = 'ConversationApiError';
+    this.code = code;
+    this.retryAfterSeconds = options.retryAfterSeconds;
+    this.retryable = options.retryable;
+    this.status = options.status;
+  }
 }
 
 const MAX_CONTEXT_CHARACTERS = 24_000;
@@ -43,6 +70,7 @@ const MAX_CONTEXT_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 32_000;
 const MAX_STORED_MESSAGES = 100;
 const STORAGE_KEY = 'fisicamente.conversation.v1';
+const REQUEST_TIMEOUT_MILLISECONDS = 100_000;
 
 export function createConversationClient(
   apiUrl = import.meta.env.VITE_API_URL,
@@ -53,6 +81,8 @@ export function createConversationClient(
   }
 
   let state = loadState(storage) ?? createState();
+  let activeRequest = false;
+  let pendingRequest = createPendingRequest(state.pendingRequest);
   persistState(storage, state);
 
   return {
@@ -60,7 +90,31 @@ export function createConversationClient(
       return state.messages.map((message) => ({ ...message }));
     },
 
+    getPendingMessage(): string | null {
+      return pendingRequest?.request.message ?? null;
+    },
+
+    async retryLastMessage(): Promise<ConversationMessage> {
+      if (pendingRequest === null) {
+        throw new ConversationApiError(
+          'retry_unavailable',
+          'No hay una solicitud pendiente para reintentar.',
+          { retryable: false },
+        );
+      }
+
+      return executeRequest(pendingRequest);
+    },
+
     async sendMessage(message: string): Promise<ConversationMessage> {
+      if (activeRequest) {
+        throw new ConversationApiError(
+          'request_in_progress',
+          'Ya hay una solicitud en proceso.',
+          { retryable: false },
+        );
+      }
+
       const contextMessages = limitContext(state.messages);
       const userMessage: ConversationMessage = {
         content: message,
@@ -78,33 +132,15 @@ export function createConversationClient(
         sessionId: state.sessionId,
       };
 
-      const response = await fetch(apiUrl, {
-        body: JSON.stringify(request),
-        headers: { 'Content-Type': 'application/json' },
-        method: 'POST',
-      });
-
-      if (!response.ok) {
-        throw new Error(`La API respondió con estado ${response.status}`);
-      }
-
-      const body: unknown = await response.json();
-
-      if (!isConversationResponse(body, request)) {
-        throw new Error('La API devolvió una respuesta inválida');
-      }
-
-      state.messages = limitStoredMessages([
-        ...state.messages,
-        userMessage,
-        body.message,
-      ]);
+      pendingRequest = { request, userMessage };
+      state.pendingRequest = request;
       persistState(storage, state);
 
-      return body.message;
+      return executeRequest(pendingRequest);
     },
 
     startNewConversation(): void {
+      pendingRequest = null;
       state = {
         conversationId: crypto.randomUUID(),
         messages: [],
@@ -113,6 +149,164 @@ export function createConversationClient(
       persistState(storage, state);
     },
   };
+
+  async function executeRequest(pending: {
+    request: ConversationRequest;
+    userMessage: ConversationMessage;
+  }): Promise<ConversationMessage> {
+    if (activeRequest) {
+      throw new ConversationApiError(
+        'request_in_progress',
+        'Ya hay una solicitud en proceso.',
+        { retryable: false },
+      );
+    }
+
+    activeRequest = true;
+
+    try {
+      const response = await fetch(apiUrl, {
+        body: JSON.stringify(pending.request),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS),
+      });
+      const body: unknown = await readJson(response);
+
+      if (!response.ok) {
+        throw createResponseError(response, body);
+      }
+
+      if (!isConversationResponse(body, pending.request)) {
+        throw new ConversationApiError(
+          'invalid_response',
+          'La API devolvió una respuesta inválida.',
+          { retryable: true, status: response.status },
+        );
+      }
+
+      state.messages = limitStoredMessages([
+        ...state.messages,
+        pending.userMessage,
+        body.message,
+      ]);
+      pendingRequest = null;
+      delete state.pendingRequest;
+      persistState(storage, state);
+
+      return body.message;
+    } catch (error) {
+      const normalized = normalizeClientError(error);
+
+      if (!normalized.retryable) {
+        pendingRequest = null;
+        delete state.pendingRequest;
+        persistState(storage, state);
+      }
+
+      throw normalized;
+    } finally {
+      activeRequest = false;
+    }
+  }
+}
+
+function createPendingRequest(
+  request: ConversationRequest | undefined,
+): { request: ConversationRequest; userMessage: ConversationMessage } | null {
+  return request === undefined
+    ? null
+    : {
+        request,
+        userMessage: { content: request.message, role: 'user' },
+      };
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function createResponseError(
+  response: Response,
+  body: unknown,
+): ConversationApiError {
+  const error = getErrorContract(body);
+  const retryAfter = Number(response.headers.get('Retry-After'));
+  const code = error?.code ?? 'api_error';
+
+  return new ConversationApiError(code, getUserErrorMessage(code), {
+    ...(Number.isFinite(retryAfter) && retryAfter > 0
+      ? { retryAfterSeconds: retryAfter }
+      : {}),
+    retryable: error?.retryable ?? response.status >= 500,
+    status: response.status,
+  });
+}
+
+function normalizeClientError(error: unknown): ConversationApiError {
+  if (error instanceof ConversationApiError) {
+    return error;
+  }
+
+  const timedOut =
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+  return new ConversationApiError(
+    timedOut ? 'request_timeout' : 'network_error',
+    timedOut
+      ? 'La respuesta está tardando demasiado. Podés reintentar.'
+      : 'No pudimos comunicarnos con el servicio. Revisá tu conexión y reintentá.',
+    { retryable: true },
+  );
+}
+
+function getErrorContract(
+  value: unknown,
+): { code: string; retryable: boolean } | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+
+  const error = (value as { error?: unknown }).error;
+
+  if (typeof error !== 'object' || error === null) {
+    return null;
+  }
+
+  const candidate = error as { code?: unknown; retryable?: unknown };
+
+  return typeof candidate.code === 'string' &&
+    typeof candidate.retryable === 'boolean'
+    ? { code: candidate.code, retryable: candidate.retryable }
+    : null;
+}
+
+function getUserErrorMessage(code: string): string {
+  switch (code) {
+    case 'rate_limit_exceeded':
+    case 'provider_rate_limit':
+    case 'provider_usage_limit_exceeded':
+      return 'Hay muchas consultas en este momento. Esperá un momento y reintentá.';
+    case 'provider_quota_exceeded':
+      return 'El servicio alcanzó su límite de uso. Intentá más tarde.';
+    case 'provider_timeout':
+      return 'La respuesta está tardando demasiado. Podés reintentar.';
+    case 'provider_unavailable':
+    case 'persistence_unavailable':
+    case 'security_control_unavailable':
+      return 'El servicio no está disponible temporalmente. Podés reintentar.';
+    case 'request_already_processed':
+      return 'La consulta todavía se está procesando. Esperá y reintentá.';
+    case 'invalid_request':
+      return 'No pudimos procesar la consulta. Revisá el mensaje e intentá nuevamente.';
+    default:
+      return 'No pudimos procesar tu consulta en este momento.';
+  }
 }
 
 function createState(): ConversationState {
@@ -196,7 +390,39 @@ function isConversationState(value: unknown): value is ConversationState {
     isNonEmptyString(state.sessionId) &&
     Array.isArray(state.messages) &&
     state.messages.length <= MAX_STORED_MESSAGES &&
-    state.messages.every(isConversationMessage)
+    state.messages.every(isConversationMessage) &&
+    (state.pendingRequest === undefined ||
+      isPendingRequest(
+        state.pendingRequest,
+        state.conversationId,
+        state.sessionId,
+      ))
+  );
+}
+
+function isPendingRequest(
+  value: unknown,
+  conversationId: string,
+  sessionId: string,
+): value is ConversationRequest {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const request = value as Partial<ConversationRequest>;
+
+  return (
+    request.conversationId === conversationId &&
+    request.sessionId === sessionId &&
+    isNonEmptyString(request.requestId) &&
+    isNonEmptyString(request.message) &&
+    request.message.length <= MAX_MESSAGE_LENGTH &&
+    typeof request.context === 'object' &&
+    request.context !== null &&
+    request.context.conversationId === conversationId &&
+    request.context.sessionId === sessionId &&
+    Array.isArray(request.context.messages) &&
+    request.context.messages.every(isConversationMessage)
   );
 }
 

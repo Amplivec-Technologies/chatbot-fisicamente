@@ -156,6 +156,7 @@ describe('D1ConversationRepository', () => {
     });
 
     await expect(repository.findRequest(createStart())).resolves.toEqual({
+      retryable: true,
       status: 'failed',
     });
     await expect(
@@ -174,6 +175,24 @@ describe('D1ConversationRepository', () => {
       status: 'failed',
     });
     await expect(repository.findById('conversation-1')).resolves.toBeNull();
+  });
+
+  it('reopens a retryable failed request without duplicating its user message', async () => {
+    await repository.startRequest(createStart());
+    await repository.failRequest({
+      code: 'network',
+      requestId: 'request-1',
+      retryable: true,
+      source: 'groq',
+    });
+
+    await expect(repository.startRequest(createStart())).resolves.toBe(true);
+    await repository.completeRequest(createConversation(), []);
+
+    await expect(repository.findRequest(createStart())).resolves.toMatchObject({
+      status: 'completed',
+    });
+    await expect(countRows('messages')).resolves.toBe(2);
   });
 
   it('preserves completed history while excluding failed messages from context', async () => {
@@ -211,6 +230,7 @@ describe('D1ConversationRepository', () => {
     now = new Date('2026-12-16T12:02:01.000Z');
 
     await expect(repository.findRequest(createStart())).resolves.toEqual({
+      retryable: true,
       status: 'failed',
     });
     await expect(

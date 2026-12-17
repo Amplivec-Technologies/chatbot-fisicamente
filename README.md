@@ -146,6 +146,13 @@ proveedor, modelo, tokens, version de instrucciones, referencias de conocimiento
 y errores sanitizados. Los reintentos completados reutilizan la respuesta
 persistida y no generan una segunda llamada al proveedor.
 
+## Gestion de errores
+
+La API devuelve errores normalizados con `code`, `message` y `retryable`. El
+proveedor tiene un timeout de 90 segundos y el cliente espera hasta 100 segundos.
+No hay reintentos automaticos: la interfaz solo ofrece un retry explicito cuando
+es seguro, reutilizando el mismo `requestId` para preservar la idempotencia.
+
 El entorno local se prepara con:
 
 ```sh

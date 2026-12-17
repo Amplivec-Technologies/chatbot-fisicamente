@@ -1,5 +1,6 @@
 import {
   AIProviderError,
+  ConversationPersistenceError,
   ConversationRequestConflictError,
   ConversationService,
   MAX_CONTEXT_INPUT_MESSAGES,
@@ -65,8 +66,13 @@ function createErrorResponse(
   message: string,
   status: number,
   corsHeaders: Headers,
+  retryable = false,
 ): Response {
-  return createJsonResponse({ error: { code, message } }, status, corsHeaders);
+  return createJsonResponse(
+    { error: { code, message, retryable } },
+    status,
+    corsHeaders,
+  );
 }
 
 export async function handleRequest(
@@ -99,6 +105,7 @@ export async function handleRequest(
         'Too Many Requests',
         429,
         responseHeaders,
+        true,
       );
     }
   } catch {
@@ -107,6 +114,7 @@ export async function handleRequest(
       'Request cannot be processed securely',
       503,
       responseHeaders,
+      true,
     );
   }
 
@@ -216,9 +224,9 @@ export async function handleRequest(
     conversationProcessor = processor ?? createConversationProcessor(env);
   } catch {
     return createErrorResponse(
-      'conversation_failed',
-      'The conversation could not be processed',
-      500,
+      'service_configuration_invalid',
+      'The service is not configured correctly',
+      503,
       responseHeaders,
     );
   }
@@ -237,6 +245,7 @@ export async function handleRequest(
           'Provider usage limit exceeded',
           429,
           responseHeaders,
+          true,
         );
       }
 
@@ -245,6 +254,17 @@ export async function handleRequest(
         'Request cannot be processed securely',
         503,
         responseHeaders,
+        true,
+      );
+    }
+
+    if (error instanceof ConversationPersistenceError) {
+      return createErrorResponse(
+        'persistence_unavailable',
+        'The request could not be stored safely',
+        503,
+        responseHeaders,
+        true,
       );
     }
 
@@ -254,19 +274,12 @@ export async function handleRequest(
         'The request identifier has already been used',
         409,
         responseHeaders,
+        error.status === 'processing',
       );
     }
 
-    if (
-      error instanceof AIProviderError &&
-      (error.code === 'quota_exceeded' || error.code === 'rate_limit')
-    ) {
-      return createErrorResponse(
-        'provider_limit_exceeded',
-        'The provider consumption limit was reached',
-        429,
-        responseHeaders,
-      );
+    if (error instanceof AIProviderError) {
+      return createProviderErrorResponse(error, responseHeaders);
     }
 
     return createErrorResponse(
@@ -275,6 +288,68 @@ export async function handleRequest(
       500,
       responseHeaders,
     );
+  }
+}
+
+function createProviderErrorResponse(
+  error: AIProviderError,
+  responseHeaders: Headers,
+): Response {
+  switch (error.code) {
+    case 'rate_limit':
+      responseHeaders.set('Retry-After', RATE_LIMIT_RETRY_SECONDS.toString());
+      return createErrorResponse(
+        'provider_rate_limit',
+        'The provider is receiving too many requests',
+        429,
+        responseHeaders,
+        true,
+      );
+    case 'quota_exceeded':
+      return createErrorResponse(
+        'provider_quota_exceeded',
+        'The provider quota was exhausted',
+        429,
+        responseHeaders,
+      );
+    case 'timeout':
+      return createErrorResponse(
+        'provider_timeout',
+        'The provider took too long to respond',
+        504,
+        responseHeaders,
+        true,
+      );
+    case 'network':
+    case 'unavailable':
+      return createErrorResponse(
+        'provider_unavailable',
+        'The provider is temporarily unavailable',
+        503,
+        responseHeaders,
+        true,
+      );
+    case 'unexpected_response':
+      return createErrorResponse(
+        'provider_response_invalid',
+        'The provider returned an invalid response',
+        502,
+        responseHeaders,
+      );
+    case 'authentication':
+      return createErrorResponse(
+        'provider_authentication_failed',
+        'The provider could not authenticate the service',
+        502,
+        responseHeaders,
+      );
+    case 'invalid_request':
+      return createErrorResponse(
+        'provider_request_rejected',
+        'The provider rejected the generated request',
+        502,
+        responseHeaders,
+      );
   }
 }
 

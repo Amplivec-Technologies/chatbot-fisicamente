@@ -91,7 +91,24 @@
             </p>
             <p><span id="character-count">0</span>/600</p>
           </div>
-          <p id="message-error" class="message-error" aria-live="assertive"></p>
+          <div class="request-status">
+            <p id="message-processing" role="status" hidden>
+              Procesando consulta...
+            </p>
+            <p
+              id="message-error"
+              class="message-error"
+              aria-live="assertive"
+            ></p>
+            <button
+              id="retry-message"
+              class="retry-button"
+              type="button"
+              hidden
+            >
+              Reintentar
+            </button>
+          </div>
         </form>
         <p class="privacy-note">
           No compartas información personal o sensible.

@@ -47,30 +47,43 @@ export class ConversationService {
   async process(request: ConversationRequest): Promise<ConversationResponse> {
     validateRequest(request);
 
-    const recorded = await this.#repository?.findRequest(request);
+    const recorded =
+      this.#repository === undefined
+        ? undefined
+        : await this.#executePersistence('find_request', () =>
+            this.#repository!.findRequest(request),
+          );
 
     if (recorded?.status === 'completed') {
       return recorded.response;
     }
 
-    if (recorded !== undefined && recorded !== null) {
+    if (
+      recorded !== undefined &&
+      recorded !== null &&
+      (recorded.status === 'processing' || !recorded.retryable)
+    ) {
       throw new ConversationRequestConflictError(recorded.status);
     }
 
     let requestStarted = false;
 
     if (this.#repository !== undefined) {
-      requestStarted = await this.#repository.startRequest({
-        conversationId: request.conversationId,
-        instructionVersion: this.#instructions.version,
-        message: request.message,
-        messages: request.context?.messages ?? [],
-        requestId: request.requestId,
-        sessionId: request.sessionId,
-      });
+      requestStarted = await this.#executePersistence('start_request', () =>
+        this.#repository!.startRequest({
+          conversationId: request.conversationId,
+          instructionVersion: this.#instructions.version,
+          message: request.message,
+          messages: request.context?.messages ?? [],
+          requestId: request.requestId,
+          sessionId: request.sessionId,
+        }),
+      );
 
       if (!requestStarted) {
-        const concurrent = await this.#repository.findRequest(request);
+        const concurrent = await this.#executePersistence('find_request', () =>
+          this.#repository!.findRequest(request),
+        );
 
         if (concurrent?.status === 'completed') {
           return concurrent.response;
@@ -121,7 +134,11 @@ export class ConversationService {
         sessionId: request.sessionId,
       };
 
-      await this.#repository?.completeRequest(conversation, knowledge);
+      if (this.#repository !== undefined) {
+        await this.#executePersistence('complete_request', () =>
+          this.#repository!.completeRequest(conversation, knowledge),
+        );
+      }
 
       return {
         conversationId: request.conversationId,
@@ -148,9 +165,12 @@ export class ConversationService {
   async #getMessages(
     request: ConversationRequest,
   ): Promise<readonly ConversationMessage[]> {
-    const conversation = await this.#repository?.findById(
-      request.conversationId,
-    );
+    const conversation =
+      this.#repository === undefined
+        ? undefined
+        : await this.#executePersistence('find_conversation', () =>
+            this.#repository!.findById(request.conversationId),
+          );
 
     if (
       conversation !== undefined &&
@@ -204,6 +224,31 @@ export class ConversationService {
 
     return resourceGroups.flat();
   }
+
+  async #executePersistence<T>(
+    operation: string,
+    execute: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await execute();
+    } catch (error) {
+      if (error instanceof ConversationPersistenceError) {
+        throw error;
+      }
+
+      throw new ConversationPersistenceError(operation, { cause: error });
+    }
+  }
+}
+
+export class ConversationPersistenceError extends Error {
+  readonly operation: string;
+
+  constructor(operation: string, options?: ErrorOptions) {
+    super('Conversation persistence is unavailable', options);
+    this.name = 'ConversationPersistenceError';
+    this.operation = operation;
+  }
 }
 
 export class ConversationRequestConflictError extends Error {
@@ -226,6 +271,15 @@ function createRequestFailure(
       requestId,
       retryable: error.retryable,
       source: error.provider,
+    };
+  }
+
+  if (error instanceof ConversationPersistenceError) {
+    return {
+      code: 'persistence_unavailable',
+      requestId,
+      retryable: true,
+      source: 'persistence',
     };
   }
 

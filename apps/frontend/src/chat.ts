@@ -1,4 +1,5 @@
 import {
+  ConversationApiError,
   createConversationClient,
   type ConversationClient,
 } from './conversation-api';
@@ -10,8 +11,10 @@ interface ChatElements {
   input: HTMLTextAreaElement;
   messageList: HTMLElement;
   newConversation: HTMLButtonElement;
+  processing: HTMLElement;
   characterCount: HTMLElement;
   error: HTMLElement;
+  retry: HTMLButtonElement;
   submit: HTMLButtonElement;
 }
 
@@ -80,10 +83,22 @@ export function initializeChat(
     input: getRequiredElement(root, '#message-input'),
     messageList: getRequiredElement(root, '#message-list'),
     newConversation: getRequiredElement(root, '#new-conversation'),
+    processing: getRequiredElement(root, '#message-processing'),
     characterCount: getRequiredElement(root, '#character-count'),
     error: getRequiredElement(root, '#message-error'),
+    retry: getRequiredElement(root, '#retry-message'),
     submit: getRequiredElement(root, '#message-form button[type="submit"]'),
   };
+  let failedMessageText: string | null = client.getPendingMessage();
+
+  if (failedMessageText !== null) {
+    elements.input.value = failedMessageText;
+    elements.characterCount.textContent = failedMessageText.length.toString();
+    elements.error.textContent =
+      'Hay una consulta pendiente. Podés reintentarla de forma segura.';
+    elements.retry.hidden = false;
+    resizeInput(elements.input);
+  }
 
   const previousMessages = client.getMessages();
 
@@ -114,6 +129,7 @@ export function initializeChat(
 
     elements.error.textContent = '';
     elements.input.removeAttribute('aria-invalid');
+    const retryingPendingRequest = failedMessageText === messageText;
     const userMessage = createMessage(root, messageText, 'user');
     elements.messageList.append(userMessage);
     elements.input.value = '';
@@ -121,23 +137,81 @@ export function initializeChat(
     elements.input.disabled = true;
     elements.newConversation.disabled = true;
     elements.submit.disabled = true;
+    elements.processing.hidden = false;
+    elements.retry.hidden = true;
     resizeInput(elements.input);
     scrollToLatest(elements.messageList);
 
     try {
-      const response = await client.sendMessage(messageText);
+      const response = retryingPendingRequest
+        ? await client.retryLastMessage()
+        : await client.sendMessage(messageText);
       elements.messageList.append(
         createMessage(root, response.content, response.role),
       );
       scrollToLatest(elements.messageList);
-    } catch {
+      failedMessageText = null;
+    } catch (error) {
       userMessage.remove();
       elements.input.value = messageText;
       elements.characterCount.textContent = messageText.length.toString();
       resizeInput(elements.input);
+      const apiError =
+        error instanceof ConversationApiError ? error : undefined;
       elements.error.textContent =
+        apiError?.message ??
         'No pudimos enviar tu mensaje. Intentá nuevamente.';
+      failedMessageText = apiError?.retryable ? messageText : null;
+      elements.retry.hidden = failedMessageText === null;
     } finally {
+      elements.processing.hidden = true;
+      elements.input.disabled = false;
+      elements.newConversation.disabled = false;
+      elements.submit.disabled = false;
+      elements.input.focus();
+    }
+  };
+
+  const retryMessage = async (): Promise<void> => {
+    if (failedMessageText === null || elements.submit.disabled) {
+      return;
+    }
+
+    const messageText = failedMessageText;
+    const userMessage = createMessage(root, messageText, 'user');
+    elements.messageList.append(userMessage);
+    elements.input.value = '';
+    elements.characterCount.textContent = '0';
+    elements.error.textContent = '';
+    elements.input.disabled = true;
+    elements.newConversation.disabled = true;
+    elements.submit.disabled = true;
+    elements.retry.hidden = true;
+    elements.processing.hidden = false;
+    resizeInput(elements.input);
+    scrollToLatest(elements.messageList);
+
+    try {
+      const response = await client.retryLastMessage();
+      elements.messageList.append(
+        createMessage(root, response.content, response.role),
+      );
+      failedMessageText = null;
+      scrollToLatest(elements.messageList);
+    } catch (error) {
+      userMessage.remove();
+      elements.input.value = messageText;
+      elements.characterCount.textContent = messageText.length.toString();
+      resizeInput(elements.input);
+      const apiError =
+        error instanceof ConversationApiError ? error : undefined;
+      elements.error.textContent =
+        apiError?.message ??
+        'No pudimos enviar tu mensaje. Intentá nuevamente.';
+      failedMessageText = apiError?.retryable ? messageText : null;
+      elements.retry.hidden = failedMessageText === null;
+    } finally {
+      elements.processing.hidden = true;
       elements.input.disabled = false;
       elements.newConversation.disabled = false;
       elements.submit.disabled = false;
@@ -155,7 +229,13 @@ export function initializeChat(
       elements.input.value.length.toString();
     elements.error.textContent = '';
     elements.input.removeAttribute('aria-invalid');
+    failedMessageText = null;
+    elements.retry.hidden = true;
     resizeInput(elements.input);
+  });
+
+  elements.retry.addEventListener('click', () => {
+    void retryMessage();
   });
 
   elements.input.addEventListener('keydown', (event) => {
@@ -177,6 +257,8 @@ export function initializeChat(
     }
 
     elements.error.textContent = '';
+    failedMessageText = null;
+    elements.retry.hidden = true;
     elements.input.focus();
   });
 }

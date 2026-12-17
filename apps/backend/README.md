@@ -79,8 +79,9 @@ npm run db:migrate:remote --workspace @fisicamente/backend
 `D1ConversationRepository` implementa el contrato `ConversationRepository`. Sus
 escrituras son atomicas e idempotentes por `requestId`, conversacion, sesion y
 mensaje. Un reintento completado devuelve la respuesta registrada sin volver a
-invocar al proveedor; una solicitud en proceso, fallida o incompatible devuelve
-un conflicto.
+invocar al proveedor; una solicitud fallida reintentable puede reabrirse con el
+mismo identificador. Las solicitudes en proceso o incompatibles devuelven un
+conflicto.
 
 Cada solicitud registra el mensaje del usuario antes de invocar servicios
 externos y luego queda marcada como completada o fallida. Las respuestas,
@@ -88,6 +89,29 @@ timestamps, proveedor, modelo, tokens y version de instrucciones se conservan en
 D1. De los recursos de conocimiento solo se almacenan identificadores, orden y
 metadatos de version; su contenido no se duplica. Los errores se reducen a codigo,
 origen y condicion de reintento para evitar persistir causas o credenciales.
+
+## Errores y reintentos
+
+Las respuestas fallidas usan un contrato estable:
+
+```json
+{
+  "error": {
+    "code": "provider_unavailable",
+    "message": "The provider is temporarily unavailable",
+    "retryable": true
+  }
+}
+```
+
+El backend distingue validacion, autenticacion, disponibilidad, timeout, cuota,
+persistencia y conflictos idempotentes. Nunca incluye causas, credenciales ni
+mensajes internos. Las llamadas al proveedor vencen a los 90 segundos.
+
+No se realizan reintentos automaticos. Una solicitud fallida marcada como
+reintentable puede reabrirse con el mismo `requestId`; una solicitud completada
+devuelve la respuesta persistida sin invocar nuevamente al proveedor. Los errores
+no reintentables requieren una solicitud nueva.
 
 ## Verificacion
 

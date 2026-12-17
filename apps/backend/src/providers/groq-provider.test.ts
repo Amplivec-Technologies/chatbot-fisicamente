@@ -137,6 +137,48 @@ describe('GroqProvider', () => {
     });
   });
 
+  it('maps aborted requests to a retryable timeout error', async () => {
+    const timeout = new Error('timed out');
+    timeout.name = 'TimeoutError';
+    const provider = new GroqProvider(
+      { apiKey: 'secret-key', model: 'test-model' },
+      vi.fn<typeof fetch>().mockRejectedValue(timeout),
+    );
+
+    const error = await provider
+      .generate(generationRequest)
+      .catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      code: 'timeout',
+      provider: 'groq',
+      retryable: true,
+    });
+  });
+
+  it('maps a timeout while reading the response body', async () => {
+    const timeout = new Error('body timed out');
+    timeout.name = 'TimeoutError';
+    const response = {
+      json: vi.fn().mockRejectedValue(timeout),
+      ok: true,
+    } as unknown as Response;
+    const provider = new GroqProvider(
+      { apiKey: 'secret-key', model: 'test-model' },
+      vi.fn<typeof fetch>().mockResolvedValue(response),
+    );
+
+    const error = await provider
+      .generate(generationRequest)
+      .catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      code: 'timeout',
+      provider: 'groq',
+      retryable: true,
+    });
+  });
+
   it('rejects successful responses that do not match the Groq contract', async () => {
     const provider = new GroqProvider(
       { apiKey: 'secret-key', model: 'test-model' },
