@@ -13,7 +13,9 @@ frontend se publica en Pages como `chatbot-fisicamente` y la API como el Worker
 3. Crear el environment protegido `production` en GitHub y restringirlo a
    `main`. Agregar los secretos `CLOUDFLARE_ACCOUNT_ID` y
    `CLOUDFLARE_API_TOKEN`. El token debe limitarse a esta cuenta con permisos de
-   escritura para Workers, Pages, D1 y Durable Objects.
+   escritura para Workers, Pages, D1 y Durable Objects. Deben cargarse en
+   **Settings > Environments > production > Environment secrets**, no como
+   variables ni en otro environment; el workflow los resuelve desde `secrets`.
 4. Agregar la variable de repositorio `PRODUCTION_API_URL` con el origen HTTPS
    del Worker, sin barra final.
 5. Configurar en el Worker la variable `ALLOWED_ORIGIN` con el origen HTTPS de
