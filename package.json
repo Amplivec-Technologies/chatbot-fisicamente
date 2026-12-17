@@ -2,7 +2,7 @@
   "name": "chatbot-fisicamente",
   "version": "0.0.0",
   "private": true,
-  "description": "Chatbot web multiproveedor de Fisicamente",
+  "description": "Chatbot web multiproveedor de FisicaMente",
   "type": "module",
   "workspaces": [
     "apps/*"

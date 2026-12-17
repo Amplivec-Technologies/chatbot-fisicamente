@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import evaluation from './fisicamente-pedagogical-evaluation-es-v1.md';
 
-describe('Fisic@mente pedagogical evaluation rubric', () => {
+describe('FisicaMente pedagogical evaluation rubric', () => {
   it('keeps probabilistic evaluations distinct from deterministic tests', () => {
     expect(evaluation).toContain(
       'Las pruebas automatizadas solo fijan la presencia e integridad de esta rúbrica',

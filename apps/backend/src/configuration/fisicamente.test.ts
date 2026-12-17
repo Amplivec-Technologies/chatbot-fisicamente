@@ -17,7 +17,7 @@ async function fingerprint(content: string): Promise<string> {
   ).join('');
 }
 
-describe('Fisic@mente configuration', () => {
+describe('FisicaMente configuration', () => {
   it('composes the original prompt and KiP reference with explicit precedence', () => {
     const { content, version } = FISICAMENTE_INSTRUCTIONS;
 

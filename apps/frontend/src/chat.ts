@@ -47,7 +47,7 @@ function createMessage(
   message.dataset.role = role;
   content.className = 'message-content';
   author.className = 'message-author';
-  author.textContent = role === 'user' ? 'Vos' : 'Fisic@mente';
+  author.textContent = role === 'user' ? 'Vos' : 'FisicaMente';
   bubble.className = 'message-bubble';
   paragraph.textContent = text;
   bubble.append(paragraph);

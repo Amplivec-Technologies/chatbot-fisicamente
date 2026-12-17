@@ -64,6 +64,10 @@ describe('chat interface', () => {
         document.querySelector('[data-role="assistant"]')?.textContent,
       ).toContain('Respuesta desde la API');
     });
+    expect(
+      document.querySelector('[data-role="assistant"] .message-author')
+        ?.textContent,
+    ).toBe('FisicaMente');
     expect(client.sendMessage).toHaveBeenCalledWith(
       '¿Cuáles son los horarios?',
     );

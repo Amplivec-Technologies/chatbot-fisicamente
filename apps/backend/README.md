@@ -53,7 +53,7 @@ npm run dev --workspace @fisicamente/backend
 
 La API queda disponible en `http://localhost:8787`.
 
-## Configuracion de Fisic@mente
+## Configuración de FisicaMente
 
 Las instrucciones y referencias pedagógicas se seleccionan en
 `src/configuration/fisicamente.ts`. La configuración activa compone, en orden
