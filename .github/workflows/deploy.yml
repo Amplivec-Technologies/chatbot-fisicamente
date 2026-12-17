@@ -18,6 +18,7 @@ jobs:
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      PRODUCTION_API_URL: ${{ vars.PRODUCTION_API_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,7 +27,7 @@ jobs:
         with:
           node-version: 22.14.0
           cache: npm
-      - name: Validate Cloudflare credentials
+      - name: Validate production configuration
         run: |
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "Missing CLOUDFLARE_ACCOUNT_ID secret in the production environment." >&2
@@ -36,6 +37,17 @@ jobs:
             echo "Missing CLOUDFLARE_API_TOKEN secret in the production environment." >&2
             exit 1
           fi
+          case "${PRODUCTION_API_URL:-}" in
+            https://?*) ;;
+            *)
+              echo "Missing or invalid PRODUCTION_API_URL variable. Configure an HTTPS origin without a trailing slash." >&2
+              exit 1
+              ;;
+          esac
+          if [ "${PRODUCTION_API_URL%/}" != "$PRODUCTION_API_URL" ]; then
+            echo "PRODUCTION_API_URL must not have a trailing slash." >&2
+            exit 1
+          fi
       - run: npm ci
       - run: npm run check
       - name: Apply production migrations
@@ -43,10 +55,8 @@ jobs:
       - name: Deploy API
         run: npm run deploy:backend
       - name: Verify API infrastructure
-        run: curl --fail --retry 5 --retry-all-errors --retry-delay 5 "${{ vars.PRODUCTION_API_URL }}/health"
-      - name: Build frontend
-        run: npm run build
-        env:
-          VITE_API_URL: ${{ vars.PRODUCTION_API_URL }}
+        run: curl --fail --retry 5 --retry-all-errors --retry-delay 5 "$PRODUCTION_API_URL/health"
       - name: Deploy frontend
-        run: npx wrangler pages deploy apps/frontend/dist --project-name chatbot-fisicamente --branch main
+        run: npm run deploy:frontend
+        env:
+          VITE_API_URL: ${{ env.PRODUCTION_API_URL }}

@@ -1,13 +1,24 @@
 # Operacion de produccion
 
 Este runbook define el despliegue y la validacion del MVP en Cloudflare. El
-frontend se publica en Pages como `chatbot-fisicamente` y la API como el Worker
+frontend se publica mediante la version actual de Pages sobre Workers Static
+Assets como `chatbot-fisicamente` y la API como el Worker
 `chatbot-fisicamente-api`; D1 conserva las conversaciones.
+
+## Endpoints de produccion
+
+- Frontend: `https://chatbot-fisicamente.fisicamente.workers.dev`.
+- API: `https://chatbot-fisicamente-api.fisicamente.workers.dev`.
+- Salud: `https://chatbot-fisicamente-api.fisicamente.workers.dev/health`.
+
+La variable `PRODUCTION_API_URL` debe coincidir con el endpoint de API y
+`ALLOWED_ORIGIN` con el endpoint del frontend.
 
 ## Alta inicial
 
-1. Crear el proyecto Pages `chatbot-fisicamente` sin conectar una compilacion
-   automatica del panel. GitHub Actions es la unica fuente de despliegues.
+1. Crear el Worker de assets `chatbot-fisicamente` mediante
+   `npm run deploy:frontend`. No conectar una compilacion automatica del panel;
+   GitHub Actions es la unica fuente de despliegues.
 2. Confirmar que la base D1 `chatbot-fisicamente` coincide con el `database_id`
    de `apps/backend/wrangler.jsonc`.
 3. Crear el environment protegido `production` en GitHub y restringirlo a
@@ -17,7 +28,9 @@ frontend se publica en Pages como `chatbot-fisicamente` y la API como el Worker
    **Settings > Environments > production > Environment secrets**, no como
    variables ni en otro environment; el workflow los resuelve desde `secrets`.
 4. Agregar la variable de repositorio `PRODUCTION_API_URL` con el origen HTTPS
-   del Worker, sin barra final.
+   del Worker, sin barra final, desde **Settings > Secrets and variables >
+   Actions > Variables**. Por ejemplo,
+   `https://chatbot-fisicamente-api.<subdominio>.workers.dev`.
 5. Configurar en el Worker la variable `ALLOWED_ORIGIN` con el origen HTTPS de
    Pages y, si corresponde, el dominio propio. Separar multiples origenes con
    comas y no utilizar `*`.

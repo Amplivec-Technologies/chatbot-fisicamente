@@ -49,8 +49,9 @@ npm run test --workspace @fisicamente/frontend
 
 ## Despliegue
 
-El frontend se publica en Cloudflare Pages. `VITE_API_URL` debe contener el
-origen HTTPS de produccion durante la compilacion:
+El frontend se publica con la version actual de Cloudflare Pages sobre Workers
+Static Assets. `VITE_API_URL` debe contener el origen HTTPS de produccion durante
+la compilacion:
 
 ```sh
 VITE_API_URL=https://api.example.com npm run deploy --workspace @fisicamente/frontend

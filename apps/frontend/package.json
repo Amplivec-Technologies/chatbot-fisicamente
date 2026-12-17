@@ -6,15 +6,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "deploy": "npm run build && wrangler pages deploy dist --project-name chatbot-fisicamente",
+    "deploy": "npm run build && wrangler deploy",
     "test": "vitest run --environment jsdom",
-    "check": "npm run test && npm run build"
+    "check": "npm run test && npm run build",
+    "preview": "npm run build && wrangler dev"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "1.72.2",
     "jsdom": "27.2.0",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vitest": "5.1.2",
-    "wrangler": "^4.172.1"
+    "wrangler": "4.172.1"
   }
 }
