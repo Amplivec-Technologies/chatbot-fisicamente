@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07111f" />
+    <title>Política de Privacidad | FisicaMente</title>
+    <meta
+      name="description"
+      content="Cómo trata FisicaMente los datos del chat."
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#legal-title">Saltar al contenido</a>
+
+    <main class="legal-document" aria-labelledby="legal-title">
+      <header class="legal-header">
+        <a href="/">Volver a FisicaMente</a>
+        <h1 id="legal-title" tabindex="-1">Política de Privacidad</h1>
+      </header>
+
+      <nav class="legal-index" aria-labelledby="index-title">
+        <h2 id="index-title">En esta política</h2>
+        <ol>
+          <li><a href="#controllers">Responsables</a></li>
+          <li><a href="#data">Datos tratados</a></li>
+          <li><a href="#purposes">Finalidades</a></li>
+          <li><a href="#access">Acceso y exportaciones</a></li>
+          <li><a href="#providers">Proveedores tecnológicos</a></li>
+          <li><a href="#retention">Conservación y eliminación</a></li>
+          <li><a href="#minors">Niñas, niños y adolescentes</a></li>
+          <li><a href="#rights">Legislación y derechos</a></li>
+        </ol>
+      </nav>
+
+      <section aria-labelledby="controllers">
+        <h2 id="controllers">1. Responsables</h2>
+        <p>
+          Maximiliano Malvicino y Margarita Rosario Escobar, autores de
+          FisicaMente, son los responsables del tratamiento de los datos.
+        </p>
+      </section>
+
+      <section aria-labelledby="data">
+        <h2 id="data">2. Datos tratados</h2>
+        <p>Al enviar un mensaje, FisicaMente registra:</p>
+        <ul>
+          <li>Los mensajes que enviás y las respuestas del chatbot.</li>
+          <li>La fecha y la hora de las interacciones.</li>
+          <li>Los identificadores de sesión, conversación y solicitud.</li>
+          <li>
+            El proveedor de inteligencia artificial, el modelo, la versión de
+            las instrucciones y el consumo de tokens cuando está disponible.
+          </li>
+        </ul>
+        <p>
+          El historial se vincula a un identificador de sesión generado en el
+          navegador, que también conserva una copia en el almacenamiento de
+          sesión para que puedas continuar la conversación.
+        </p>
+        <p>
+          La dirección IP se usa para limitar la frecuencia de las solicitudes,
+          pero no se guarda como parte del registro de conversaciones en
+          Cloudflare D1.
+        </p>
+        <p>
+          <strong>No compartas datos personales ni sensibles</strong>, tuyos o
+          de otras personas, como nombres, domicilios o datos de salud.
+        </p>
+      </section>
+
+      <section aria-labelledby="purposes">
+        <h2 id="purposes">3. Finalidades</h2>
+        <p>
+          Conservamos las conversaciones para fines académicos y de
+          investigación, y para mejorar las instrucciones (prompts) y la base de
+          conocimiento del tutor.
+        </p>
+        <p>
+          El proyecto contempla un posible reentrenamiento futuro del modelo,
+          sujeto a los requisitos legales aplicables.
+        </p>
+        <p>FisicaMente no realiza actualmente ningún reentrenamiento.</p>
+      </section>
+
+      <section aria-labelledby="access">
+        <h2 id="access">4. Acceso y exportaciones</h2>
+        <p>
+          Las conversaciones no se comercializan ni se publican y solo los
+          administradores autorizados pueden acceder al archivo interno.
+        </p>
+        <p>
+          Al exportar conversaciones para investigación, se reemplazan los
+          identificadores originales por seudónimos.
+        </p>
+        <p>
+          El texto de los mensajes se conserva íntegro, sin anonimizar: si
+          incluís un dato que permite identificar a alguien, puede seguir
+          apareciendo en la exportación.
+        </p>
+      </section>
+
+      <section aria-labelledby="providers">
+        <h2 id="providers">5. Proveedores tecnológicos</h2>
+        <p>
+          Cloudflare Workers ejecuta el servidor de FisicaMente y Cloudflare D1
+          almacena las conversaciones.
+        </p>
+        <p>
+          Para generar una respuesta, el servidor envía tu mensaje, el contexto
+          pertinente de la conversación y las instrucciones al proveedor
+          configurado: Groq u OpenAI.
+        </p>
+        <p>
+          El equipo de FisicaMente configura un proveedor y un modelo por
+          despliegue, según la disponibilidad y los límites del servicio.
+        </p>
+        <p>
+          La interfaz no permite elegir el modelo y no hay cambio automático a
+          otro proveedor si el configurado no está disponible.
+        </p>
+        <ul>
+          <li>
+            <a href="https://console.groq.com/docs/your-data">Groq</a> informa
+            que no conserva el contenido de las solicitudes de inferencia por
+            defecto, aunque puede guardar entradas y salidas hasta 30 días para
+            investigar fallas o abusos, salvo exigencia legal.
+          </li>
+          <li>
+            <a href="https://platform.openai.com/docs/guides/your-data">
+              La documentación de OpenAI
+            </a>
+            indica que su API no usa los datos para entrenar modelos por defecto
+            y que los registros de prevención de abusos pueden contener mensajes
+            y respuestas por hasta 30 días, con excepciones.
+          </li>
+          <li>
+            <a href="https://www.cloudflare.com/cloudflare-customer-dpa/">
+              Cloudflare publica sus condiciones de tratamiento de datos
+            </a>
+            para los servicios que presta a sus clientes.
+          </li>
+        </ul>
+        <p>
+          Estos servicios pueden procesar datos fuera de la Argentina y su
+          conservación depende de las condiciones y la configuración aplicables
+          a cada proveedor.
+        </p>
+      </section>
+
+      <section aria-labelledby="retention">
+        <h2 id="retention">6. Conservación y eliminación</h2>
+        <p>
+          Actualmente no hay un plazo máximo técnico de conservación en D1 ni un
+          mecanismo de eliminación automática.
+        </p>
+        <p>
+          La versión actual no ofrece una función para solicitar o eliminar
+          conversaciones desde el chat.
+        </p>
+        <p>
+          Iniciar una conversación nueva no borra el registro anterior del
+          servidor.
+        </p>
+        <p>
+          Estas limitaciones técnicas no restringen tus derechos ni las
+          obligaciones legales de los responsables, incluida la supresión de los
+          datos personales cuando dejen de ser necesarios o pertinentes.
+        </p>
+      </section>
+
+      <section aria-labelledby="minors">
+        <h2 id="minors">7. Niñas, niños y adolescentes</h2>
+        <p>
+          FisicaMente no pide fecha de nacimiento ni verifica la edad, pero
+          puede recibir datos de menores si se incluyen en los mensajes.
+        </p>
+        <p>
+          El tratamiento debe respetar el interés superior y la privacidad de
+          niñas, niños y adolescentes conforme a la Ley 26.061 y las demás
+          normas aplicables.
+        </p>
+        <p>
+          Cuando corresponda según la edad, la madurez y la normativa aplicable,
+          debe intervenir quien ejerza la representación legal.
+        </p>
+      </section>
+
+      <section aria-labelledby="rights">
+        <h2 id="rights">8. Legislación y derechos</h2>
+        <p>
+          La
+          <a
+            href="https://www.argentina.gob.ar/normativa/nacional/ley-25326-64790"
+          >
+            Ley argentina 25.326 de Protección de los Datos Personales
+          </a>
+          reconoce los derechos de acceso, rectificación, actualización y,
+          cuando corresponda, supresión o confidencialidad de tus datos.
+        </p>
+        <p>
+          Para consultar sobre privacidad o ejercer tus derechos, usá el
+          <a href="https://amplivec.com/?topic=general#contact">
+            formulario de contacto de Amplivec
+          </a>
+          e indicá que tu solicitud se refiere a FisicaMente.
+        </p>
+        <p>
+          El formulario usa Formspree para recibir la consulta; evitá adjuntar
+          conversaciones completas o incluir datos sensibles.
+        </p>
+        <p>
+          La
+          <a href="https://www.argentina.gob.ar/aaip/datospersonales/derechos">
+            Agencia de Acceso a la Información Pública (AAIP)
+          </a>
+          brinda orientación sobre cómo ejercer estos derechos y cómo presentar
+          un reclamo cuando corresponda.
+        </p>
+      </section>
+
+      <nav class="legal-links" aria-label="Información relacionada">
+        <a href="/terminos-de-uso">Términos y Condiciones de Uso</a>
+        <a href="/">Volver al chat</a>
+      </nav>
+    </main>
+  </body>
+</html>
