@@ -35,6 +35,12 @@ interface ChatCompletionResponse {
   };
 }
 
+interface ProviderHttpErrorDetails {
+  code?: string;
+  name: 'ProviderHttpError';
+  type?: string;
+}
+
 const PROVIDER_TIMEOUT_MILLISECONDS = 90_000;
 
 export class ChatCompletionsProvider implements AIProvider {
@@ -69,7 +75,7 @@ export class ChatCompletionsProvider implements AIProvider {
     let response: Response;
 
     try {
-      response = await this.#fetch(this.#endpoint, {
+      response = await this.#fetch.call(globalThis, this.#endpoint, {
         body: JSON.stringify({
           ...(this.#maxCompletionTokens === undefined
             ? {}
@@ -219,6 +225,7 @@ async function createHttpError(
   const code = getErrorCode(response.status, body);
 
   return new AIProviderError(code, getProviderErrorMessage(body), {
+    cause: getProviderErrorDetails(body),
     provider: providerName,
     retryable: code === 'rate_limit' || code === 'unavailable',
     status: response.status,
@@ -241,6 +248,24 @@ function getProviderErrorMessage(body: unknown): string {
   return isNonEmptyString(message)
     ? message
     : 'The AI provider rejected the request';
+}
+
+function getProviderErrorDetails(body: unknown): ProviderHttpErrorDetails {
+  if (typeof body !== 'object' || body === null) {
+    return { name: 'ProviderHttpError' };
+  }
+
+  const error = (body as { error?: unknown }).error;
+
+  if (typeof error !== 'object' || error === null) {
+    return { name: 'ProviderHttpError' };
+  }
+
+  const candidate = error as { code?: unknown; type?: unknown };
+  const code = isNonEmptyString(candidate.code) ? candidate.code : undefined;
+  const type = isNonEmptyString(candidate.type) ? candidate.type : undefined;
+
+  return { code, name: 'ProviderHttpError', type };
 }
 
 function getErrorCode(status: number, body: unknown): AIProviderErrorCode {

@@ -25,24 +25,30 @@ const generationRequest: AIGenerationRequest = {
 
 describe('GroqProvider', () => {
   it('transforms the generation request and normalizes the Groq response', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        choices: [
-          {
-            message: {
-              content: 'Es la aceleración producida por la gravedad.',
-              role: 'assistant',
+    const fetchMock = vi.fn<typeof fetch>(function (this: unknown) {
+      if (this !== globalThis) {
+        return Promise.reject(new TypeError('Illegal invocation'));
+      }
+
+      return Promise.resolve(
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: 'Es la aceleración producida por la gravedad.',
+                role: 'assistant',
+              },
             },
+          ],
+          model: 'llama-3.3-70b-versatile',
+          usage: {
+            completion_tokens: 9,
+            prompt_tokens: 31,
+            total_tokens: 40,
           },
-        ],
-        model: 'llama-3.3-70b-versatile',
-        usage: {
-          completion_tokens: 9,
-          prompt_tokens: 31,
-          total_tokens: 40,
-        },
-      }),
-    );
+        }),
+      );
+    });
     const provider = new GroqProvider(
       {
         apiKey: 'secret-key',
@@ -111,6 +117,7 @@ describe('GroqProvider', () => {
 
       expect(error).toBeInstanceOf(AIProviderError);
       expect(error).toMatchObject({
+        cause: { name: 'ProviderHttpError' },
         code,
         message: 'Groq rejected the request',
         provider: 'groq',
@@ -119,6 +126,37 @@ describe('GroqProvider', () => {
       });
     },
   );
+
+  it('preserves safe provider error metadata separately from its message', async () => {
+    const provider = new GroqProvider(
+      { apiKey: 'secret-key', model: 'test-model' },
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json(
+          {
+            error: {
+              code: 'service_unavailable',
+              message: 'Rejected conversation content',
+              type: 'server_error',
+            },
+          },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const error = await provider
+      .generate(generationRequest)
+      .catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      cause: {
+        code: 'service_unavailable',
+        name: 'ProviderHttpError',
+        type: 'server_error',
+      },
+      message: 'Rejected conversation content',
+    });
+  });
 
   it('maps connection failures to a retryable network error', async () => {
     const provider = new GroqProvider(

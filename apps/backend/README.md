@@ -73,8 +73,8 @@ de las conversaciones registradas.
 
 El contexto en español es independiente del proveedor. `ConversationService` lo
 entrega mediante el contrato `SystemInstructions`: Groq lo transforma en un
-mensaje `system` y OpenAI en un mensaje `developer`. La configuracion inicial usa
-Groq y `llama-3.3-70b-versatile`. Las pruebas automatizadas validan la composición,
+mensaje `system` y OpenAI en un mensaje `developer`. La configuracion de produccion
+usa Groq y `openai/gpt-oss-120b`. Las pruebas automatizadas validan la composición,
 la integridad y la construcción del payload con ese proveedor y con OpenAI; no
 sustituyen una prueba en vivo con credenciales y cuota reales.
 
@@ -240,6 +240,12 @@ No se realizan reintentos automaticos. Una solicitud fallida marcada como
 reintentable puede reabrirse con el mismo `requestId`; una solicitud completada
 devuelve la respuesta persistida sin invocar nuevamente al proveedor. Los errores
 no reintentables requieren una solicitud nueva.
+
+Los errores de proveedor generan un evento estructurado `ai_provider_error` en
+Cloudflare Observability con `provider`, `code`, `status`, `message` y `cause`.
+Los errores HTTP conservan solamente `code` y `type` externos; los mensajes se
+normalizan para no registrar credenciales ni contenido de conversaciones. Las
+causas técnicas del runtime se limitan a nombre y mensaje sanitizado.
 
 ## Verificacion
 

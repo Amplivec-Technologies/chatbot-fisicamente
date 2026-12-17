@@ -295,6 +295,7 @@ export async function handleRequest(
     }
 
     if (error instanceof AIProviderError) {
+      logProviderError(error);
       return createProviderErrorResponse(error, responseHeaders);
     }
 
@@ -305,6 +306,78 @@ export async function handleRequest(
       responseHeaders,
     );
   }
+}
+
+function logProviderError(error: AIProviderError): void {
+  console.error({
+    cause: getSanitizedErrorCause(error.cause),
+    code: error.code,
+    event: 'ai_provider_error',
+    message: getSanitizedProviderErrorMessage(error),
+    provider: error.provider,
+    status: error.status ?? null,
+  });
+}
+
+function getSanitizedProviderErrorMessage(error: AIProviderError): string {
+  if (
+    typeof error.cause === 'object' &&
+    error.cause !== null &&
+    (error.cause as { name?: unknown }).name === 'ProviderHttpError'
+  ) {
+    return 'The AI provider rejected the request';
+  }
+
+  return sanitizeDiagnosticMessage(error.message);
+}
+
+function getSanitizedErrorCause(cause: unknown): Record<string, string> | null {
+  if (cause instanceof Error) {
+    return {
+      message: sanitizeDiagnosticMessage(cause.message),
+      name: sanitizeDiagnosticIdentifier(cause.name),
+    };
+  }
+
+  if (typeof cause !== 'object' || cause === null) {
+    return cause === undefined
+      ? null
+      : { name: sanitizeDiagnosticIdentifier(typeof cause) };
+  }
+
+  const candidate = cause as {
+    code?: unknown;
+    name?: unknown;
+    type?: unknown;
+  };
+  const details: Record<string, string> = {
+    name: sanitizeDiagnosticIdentifier(candidate.name),
+  };
+
+  if (typeof candidate.code === 'string') {
+    details.code = sanitizeDiagnosticIdentifier(candidate.code);
+  }
+
+  if (typeof candidate.type === 'string') {
+    details.type = sanitizeDiagnosticIdentifier(candidate.type);
+  }
+
+  return details;
+}
+
+function sanitizeDiagnosticIdentifier(value: unknown): string {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(value)) {
+    return 'unknown';
+  }
+
+  return value;
+}
+
+function sanitizeDiagnosticMessage(value: string): string {
+  return value
+    .replace(/(Bearer\s+)[^\s]+/gi, '$1[redacted]')
+    .replace(/\b(?:gsk|sk)-[a-zA-Z0-9_-]+\b/g, '[redacted]')
+    .slice(0, 256);
 }
 
 async function handleHealthRequest(

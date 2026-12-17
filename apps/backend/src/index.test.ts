@@ -43,6 +43,7 @@ const providerUsageNamespace = {
   idFromName: vi.fn(() => providerUsageId),
 } as unknown as DurableObjectNamespace;
 const databaseFirst = vi.fn();
+const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 const env: Env = {
   ALLOWED_ORIGIN: 'http://localhost:5173',
   AI_PROVIDER: 'groq',
@@ -86,6 +87,7 @@ describe('handleRequest', () => {
       .mockReset()
       .mockResolvedValue(Response.json({ success: true }));
     databaseFirst.mockReset().mockResolvedValue({ '1': 1 });
+    consoleError.mockClear();
     vi.mocked(providerUsageNamespace.get).mockClear();
     vi.mocked(providerUsageNamespace.idFromName).mockClear();
     repositoryMocks.completeRequest.mockReset().mockResolvedValue(undefined);
@@ -605,6 +607,82 @@ describe('handleRequest', () => {
         retryable: true,
       },
     });
+  });
+
+  it('logs sanitized provider diagnostics without exposing credentials', async () => {
+    const processor: ConversationProcessor = {
+      process: vi.fn().mockRejectedValue(
+        new AIProviderError('network', 'Could not connect to the AI provider', {
+          cause: new TypeError(
+            'Illegal invocation with Bearer gsk-sensitive-credential',
+          ),
+          provider: 'groq',
+          retryable: true,
+        }),
+      ),
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    await handleRequest(request, env, processor);
+
+    expect(consoleError).toHaveBeenCalledWith({
+      cause: {
+        message: 'Illegal invocation with Bearer [redacted]',
+        name: 'TypeError',
+      },
+      code: 'network',
+      event: 'ai_provider_error',
+      message: 'Could not connect to the AI provider',
+      provider: 'groq',
+      status: null,
+    });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(
+      'gsk-sensitive-credential',
+    );
+  });
+
+  it('does not log provider messages that could contain conversation content', async () => {
+    const processor: ConversationProcessor = {
+      process: vi.fn().mockRejectedValue(
+        new AIProviderError('unavailable', 'Rejected conversation content', {
+          cause: {
+            code: 'service_unavailable',
+            name: 'ProviderHttpError',
+            type: 'server_error',
+          },
+          provider: 'groq',
+          retryable: true,
+          status: 503,
+        }),
+      ),
+    };
+    const request = new Request('https://api.example.com/', {
+      body: JSON.stringify(conversationRequest),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+
+    await handleRequest(request, env, processor);
+
+    expect(consoleError).toHaveBeenCalledWith({
+      cause: {
+        code: 'service_unavailable',
+        name: 'ProviderHttpError',
+        type: 'server_error',
+      },
+      code: 'unavailable',
+      event: 'ai_provider_error',
+      message: 'The AI provider rejected the request',
+      provider: 'groq',
+      status: 503,
+    });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(
+      'Rejected conversation content',
+    );
   });
 
   it('rejects exhausted provider limits without exposing provider details', async () => {
