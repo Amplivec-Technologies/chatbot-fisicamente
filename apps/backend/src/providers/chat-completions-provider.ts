@@ -4,8 +4,16 @@ import {
   type AIGenerationResponse,
   type AIProvider,
   type AIProviderErrorCode,
-  type KnowledgeResource,
 } from '../conversation';
+import {
+  createUnexpectedResponseError,
+  formatInstructionContent,
+  isNonEmptyString,
+  isNonNegativeInteger,
+  isTimeoutError,
+  PROVIDER_TIMEOUT_MILLISECONDS,
+  requireText,
+} from './provider-utils';
 
 export interface ChatCompletionsProviderConfig {
   apiKey: string;
@@ -40,8 +48,6 @@ interface ProviderHttpErrorDetails {
   name: 'ProviderHttpError';
   type?: string;
 }
-
-const PROVIDER_TIMEOUT_MILLISECONDS = 90_000;
 
 export class ChatCompletionsProvider implements AIProvider {
   readonly #apiKey: string;
@@ -138,13 +144,6 @@ export class ChatCompletionsProvider implements AIProvider {
   }
 }
 
-function isTimeoutError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === 'TimeoutError' || error.name === 'AbortError')
-  );
-}
-
 function createMessages(
   request: AIGenerationRequest,
   instructionRole: 'developer' | 'system',
@@ -161,21 +160,6 @@ function createMessages(
       role: message.role,
     })),
   ];
-}
-
-function formatInstructionContent(
-  instructions: string,
-  knowledge: readonly KnowledgeResource[],
-): string {
-  if (knowledge.length === 0) {
-    return instructions;
-  }
-
-  const resources = knowledge
-    .map((resource) => `[${resource.id}]\n${resource.content}`)
-    .join('\n\n');
-
-  return `${instructions}\n\nContexto de referencia:\n${resources}`;
 }
 
 function normalizeResponse(
@@ -311,21 +295,6 @@ function isQuotaError(body: unknown): boolean {
   );
 }
 
-function createUnexpectedResponseError(
-  providerName: string,
-  cause?: unknown,
-): AIProviderError {
-  return new AIProviderError(
-    'unexpected_response',
-    'The AI provider returned an invalid response',
-    {
-      cause,
-      provider: providerName,
-      retryable: false,
-    },
-  );
-}
-
 function validateTemperature(value: number | undefined): number | undefined {
   if (
     value !== undefined &&
@@ -345,20 +314,4 @@ function validateMaxCompletionTokens(
   }
 
   return value;
-}
-
-function requireText(value: string, field: string): string {
-  if (!isNonEmptyString(value)) {
-    throw new TypeError(`${field} must not be empty`);
-  }
-
-  return value;
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 0;
 }

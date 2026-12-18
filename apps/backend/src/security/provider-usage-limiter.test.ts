@@ -13,6 +13,7 @@ describe('ProviderUsageLimiter', () => {
   it.each([
     ['groq', 30],
     ['openai', 20],
+    ['anthropic', 10],
   ] as const)(
     'enforces the strict %s policy within each window',
     async (provider, limit) => {

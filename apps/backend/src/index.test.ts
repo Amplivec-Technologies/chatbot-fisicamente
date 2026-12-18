@@ -872,6 +872,56 @@ describe('handleRequest', () => {
     });
   });
 
+  it('applies the Anthropic allowance and records its reported model and token usage', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        content: [{ type: 'text', text: 'Respuesta generada por Claude' }],
+        model: 'claude-resolved-model',
+        usage: { input_tokens: 12, output_tokens: 7 },
+      }),
+    );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await handleRequest(
+      new Request('https://api.example.com/', {
+        body: JSON.stringify(conversationRequest),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      }),
+      {
+        ...env,
+        AI_PROVIDER: 'anthropic',
+        ANTHROPIC_API_KEY: 'anthropic-test-key',
+        ANTHROPIC_MAX_COMPLETION_TOKENS: '1024',
+        ANTHROPIC_MODEL: 'claude-test-model',
+      },
+    );
+
+    const metadata = {
+      instructionVersion: FISICAMENTE_INSTRUCTIONS.version,
+      provider: { model: 'claude-resolved-model', name: 'anthropic' },
+      tokenUsage: { input: 12, output: 7, total: 19 },
+    };
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ metadata });
+    expect(providerUsageNamespace.idFromName).toHaveBeenCalledWith('anthropic');
+    expect(providerUsageFetch).toHaveBeenCalledWith(
+      'https://provider-usage.internal/anthropic',
+      { method: 'POST' },
+    );
+    expect(repositoryMocks.completeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata }),
+      [],
+    );
+    expect(
+      JSON.parse(fetchMock.mock.calls[0][1]?.body as string),
+    ).toMatchObject({
+      system: FISICAMENTE_INSTRUCTIONS.content,
+    });
+  });
+
   it('fails closed when internal access secrets are not configured', async () => {
     const response = await handleRequest(
       new Request('https://api.example.com/internal/conversations'),

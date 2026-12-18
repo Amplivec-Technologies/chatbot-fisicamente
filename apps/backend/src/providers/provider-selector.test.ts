@@ -87,11 +87,11 @@ describe('createAIProvider', () => {
     },
   );
 
-  it.each([undefined, '', 'anthropic'])(
+  it.each([undefined, '', 'unknown'])(
     'rejects unsupported provider value %s',
     (providerName) => {
       expect(() => createAIProvider({ AI_PROVIDER: providerName })).toThrow(
-        'AI_PROVIDER must be groq or openai',
+        'AI_PROVIDER must be one of: groq, openai, anthropic',
       );
     },
   );
@@ -155,6 +155,27 @@ describe('createAIProvider', () => {
       }),
     ).toThrow(
       'OPENAI_MAX_COMPLETION_TOKENS must be an integer between 1 and 1024',
+    );
+  });
+
+  it('validates Anthropic generation settings before sending a request', () => {
+    const env = {
+      AI_PROVIDER: 'anthropic',
+      ANTHROPIC_API_KEY: 'anthropic-key',
+      ANTHROPIC_MODEL: 'anthropic-model',
+      ANTHROPIC_MAX_COMPLETION_TOKENS: '1024',
+    };
+
+    expect(() => createAIProvider(env)).not.toThrow();
+
+    expect(() =>
+      createAIProvider({ ...env, ANTHROPIC_TEMPERATURE: '1.1' }),
+    ).toThrow('temperature must be between 0 and 1');
+
+    expect(() =>
+      createAIProvider({ ...env, ANTHROPIC_MAX_COMPLETION_TOKENS: '1025' }),
+    ).toThrow(
+      'ANTHROPIC_MAX_COMPLETION_TOKENS must be an integer between 1 and 1024',
     );
   });
 });

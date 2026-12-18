@@ -62,7 +62,8 @@ No configures un despliegue automático paralelo desde el panel de Cloudflare.
 - **Cloudflare:** verificá que el `database_id` de [`apps/backend/wrangler.jsonc`](apps/backend/wrangler.jsonc) corresponda a la base D1 de producción.
   Configurá `ALLOWED_ORIGIN` con los orígenes HTTPS permitidos del frontend,
   separados por comas y sin `*`.
-  Configurá el proveedor y cargá su clave como secreto del Worker (`GROQ_API_KEY` u `OPENAI_API_KEY`).
+  Configurá el proveedor y cargá su clave como secreto del Worker:
+  `GROQ_API_KEY`, `OPENAI_API_KEY` o `ANTHROPIC_API_KEY`.
   Para el acceso interno, cargá `INTERNAL_API_TOKEN` y `EXPORT_PSEUDONYM_KEY`
   como secretos del Worker, con valores aleatorios distintos de al menos 32 caracteres.
 - **Validación:** comprobá que `GET /health` responda `200` y probá una conversación de varios turnos desde el frontend publicado, con datos ficticios.

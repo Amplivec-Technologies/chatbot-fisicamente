@@ -1,6 +1,11 @@
-import type { AIProviderName } from '../providers/provider-selector';
+import {
+  getProviderName,
+  requireProviderName,
+  type AIProviderName,
+} from '../providers/provider-selector';
 
 const PROVIDER_LIMITS: Readonly<Record<AIProviderName, number>> = {
+  anthropic: 10,
   groq: 30,
   openai: 20,
 };
@@ -16,7 +21,7 @@ export class ProviderUsageLimiter {
   async fetch(request: Request): Promise<Response> {
     const provider = getProviderName(new URL(request.url).pathname.slice(1));
 
-    if (request.method !== 'POST' || provider === null) {
+    if (request.method !== 'POST' || provider === undefined) {
       return new Response(null, { status: 404 });
     }
 
@@ -49,12 +54,7 @@ export async function consumeProviderAllowance(
   namespace: DurableObjectNamespace,
   providerValue: string | undefined,
 ): Promise<boolean> {
-  const provider = getProviderName(providerValue);
-
-  if (provider === null) {
-    throw new TypeError('AI_PROVIDER must be groq or openai');
-  }
-
+  const provider = requireProviderName(providerValue);
   const id = namespace.idFromName(provider);
   const response = await namespace
     .get(id)
@@ -75,8 +75,4 @@ export async function consumeProviderAllowance(
   }
 
   return (body as { success: boolean }).success;
-}
-
-function getProviderName(value: string | undefined): AIProviderName | null {
-  return value === 'groq' || value === 'openai' ? value : null;
 }

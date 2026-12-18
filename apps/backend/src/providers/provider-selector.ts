@@ -1,16 +1,24 @@
 import type { AIProvider } from '../conversation';
+import { AnthropicProvider } from './anthropic-provider';
 import { GroqProvider } from './groq-provider';
 import { OpenAIProvider } from './openai-provider';
 
-export type AIProviderName = 'groq' | 'openai';
+const PROVIDER_NAMES = ['groq', 'openai', 'anthropic'] as const;
+
+export type AIProviderName = (typeof PROVIDER_NAMES)[number];
 
 const MAX_COMPLETION_TOKENS: Readonly<Record<AIProviderName, number>> = {
+  anthropic: 1_024,
   groq: 2_048,
   openai: 1_024,
 };
 
 export interface ProviderEnvironment {
   AI_PROVIDER?: string;
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_MAX_COMPLETION_TOKENS?: string;
+  ANTHROPIC_MODEL?: string;
+  ANTHROPIC_TEMPERATURE?: string;
   GROQ_API_KEY?: string;
   GROQ_MAX_COMPLETION_TOKENS?: string;
   GROQ_MODEL?: string;
@@ -25,7 +33,26 @@ export function createAIProvider(
   env: ProviderEnvironment,
   fetcher: typeof fetch = fetch,
 ): AIProvider {
-  const providerName = getProviderName(env.AI_PROVIDER);
+  const providerName = requireProviderName(env.AI_PROVIDER);
+
+  if (providerName === 'anthropic') {
+    return new AnthropicProvider(
+      {
+        apiKey: requireValue(env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY'),
+        maxCompletionTokens: parseCompletionLimit(
+          env.ANTHROPIC_MAX_COMPLETION_TOKENS,
+          'ANTHROPIC_MAX_COMPLETION_TOKENS',
+          MAX_COMPLETION_TOKENS.anthropic,
+        ),
+        model: requireValue(env.ANTHROPIC_MODEL, 'ANTHROPIC_MODEL'),
+        temperature: parseOptionalNumber(
+          env.ANTHROPIC_TEMPERATURE,
+          'ANTHROPIC_TEMPERATURE',
+        ),
+      },
+      fetcher,
+    );
+  }
 
   if (providerName === 'groq') {
     return new GroqProvider(
@@ -64,12 +91,22 @@ export function createAIProvider(
   );
 }
 
-function getProviderName(value: string | undefined): AIProviderName {
-  if (value === 'groq' || value === 'openai') {
-    return value;
+export function getProviderName(
+  value: string | undefined,
+): AIProviderName | undefined {
+  return PROVIDER_NAMES.find((name) => name === value);
+}
+
+export function requireProviderName(value: string | undefined): AIProviderName {
+  const providerName = getProviderName(value);
+
+  if (providerName === undefined) {
+    throw new TypeError(
+      `AI_PROVIDER must be one of: ${PROVIDER_NAMES.join(', ')}`,
+    );
   }
 
-  throw new TypeError('AI_PROVIDER must be groq or openai');
+  return providerName;
 }
 
 function requireValue(value: string | undefined, name: string): string {

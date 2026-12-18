@@ -1,7 +1,7 @@
 # Orígenes autorizados por CORS, separados por comas.
 ALLOWED_ORIGIN=http://localhost:5173
 
-# Proveedor activo: groq u openai.
+# Proveedor activo: groq, openai o anthropic.
 AI_PROVIDER=groq
 
 # Credencial privada de Groq. Completala en .dev.vars si usás Groq.
@@ -33,3 +33,15 @@ OPENAI_TEMPERATURE=0.2
 
 # Límite máximo de tokens generados por OpenAI.
 OPENAI_MAX_COMPLETION_TOKENS=1024
+
+# Credencial privada de Anthropic. Completala en .dev.vars si usás Anthropic.
+ANTHROPIC_API_KEY=
+
+# Modelo de Anthropic.
+ANTHROPIC_MODEL=claude-haiku-4-5-20251001
+
+# Aleatoriedad de Anthropic, entre 0 y 1. Omitila si el modelo no la admite.
+ANTHROPIC_TEMPERATURE=0.2
+
+# Límite máximo de tokens generados por Anthropic, entre 1 y 1024.
+ANTHROPIC_MAX_COMPLETION_TOKENS=1024

@@ -17,6 +17,9 @@
   "vars": {
     "AI_PROVIDER": "groq",
     "ALLOWED_ORIGIN": "https://chatbot-fisicamente.fisicamente.workers.dev",
+    "ANTHROPIC_MAX_COMPLETION_TOKENS": "1024",
+    "ANTHROPIC_MODEL": "claude-haiku-4-5-20251001",
+    "ANTHROPIC_TEMPERATURE": "0.2",
     "GROQ_MAX_COMPLETION_TOKENS": "1024",
     "GROQ_MODEL": "openai/gpt-oss-120b",
     "GROQ_TEMPERATURE": "0.2",
