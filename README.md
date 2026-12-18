@@ -71,3 +71,27 @@ No configures un despliegue automático paralelo desde el panel de Cloudflare.
   afectado desde Cloudflare Deployments.
   Si el problema afecta a D1, verificá el respaldo o punto de recuperación en una
   base aislada antes de reemplazar producción.
+
+## Persistencia en D1
+
+Para listar las tablas persistidas, ejecutá esta consulta en la base de datos D1:
+
+```sql
+SELECT name
+FROM sqlite_master
+WHERE type = 'table'
+ORDER BY name;
+```
+
+## Comportamiento del chatbot
+
+Estas carpetas son la fuente de verdad para configurar y evaluar el comportamiento pedagógico de FísicaMente:
+
+- [`prompts`](apps/backend/src/configuration/prompts):
+  contiene las instrucciones principales del tutor.
+  Define su rol, su tono y cómo guía al estudiante durante la conversación.
+- [`references`](apps/backend/src/configuration/references):
+  aporta el marco pedagógico y ejemplos de intervención que orientan cómo el tutor interpreta el razonamiento del estudiante y elige la siguiente pregunta.
+  Complementa las instrucciones principales.
+- [`evaluations`](apps/backend/src/configuration/evaluations): contiene casos de conversación y rúbricas para verificar si las respuestas cumplen los objetivos pedagógicos.
+  Se usa en las evaluaciones y no se envía al modelo durante el chat.
