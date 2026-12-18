@@ -348,7 +348,6 @@ button:focus-visible,
 .provider-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
   margin: 0 auto var(--space-2);
   color: var(--brand-pale);
   font-size: 0.875rem;
@@ -383,6 +382,10 @@ button:focus-visible,
 
 .provider-field p {
   margin: 0;
+}
+
+.provider-field p:not(:empty) {
+  margin-top: var(--space-1);
 }
 
 .composer {

@@ -65,7 +65,7 @@ describe('chat interface', () => {
       document.querySelector<HTMLTextAreaElement>('#message-input')!;
 
     await vi.waitFor(() =>
-      expect(select.options[1].textContent).toBe('OpenAI · openai-model'),
+      expect(select.options[1].textContent).toBe('openai-model (OpenAI)'),
     );
     expect(select.value).toBe('groq');
     expect(select.options).toHaveLength(3);

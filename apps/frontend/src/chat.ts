@@ -133,7 +133,7 @@ export function initializeChat(
               ?.model;
       const option = root.createElement('option');
       option.value = name;
-      option.textContent = model ? `${label} · ${model}` : label;
+      option.textContent = model ? `${model} (${label})` : label;
       elements.provider.append(option);
     }
 
@@ -147,8 +147,7 @@ export function initializeChat(
       elements.providerStatus.textContent =
         'No se pudo cargar la lista de modelos.';
     } else {
-      elements.providerStatus.textContent =
-        'Podés elegir antes de enviar el primer mensaje.';
+      elements.providerStatus.textContent = '';
     }
   };
 
