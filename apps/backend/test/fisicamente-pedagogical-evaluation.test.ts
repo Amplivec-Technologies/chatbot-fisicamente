@@ -44,7 +44,7 @@ function readCases(rubric: string) {
 const baseline = readCases(rubricV1);
 const cases = readCases(rubricV2);
 
-describe('FisicaMente pedagogical evaluation rubric', () => {
+describe('FísicaMente pedagogical evaluation rubric', () => {
   it('preserves the original dialogues and adds the new evaluation cases', () => {
     expect(baseline.map(({ id }) => id)).toEqual([
       'EVAL-DIRECT-ANSWER',

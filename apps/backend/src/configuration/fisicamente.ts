@@ -20,9 +20,9 @@ export const KNOWLEDGE_IN_PIECES_REFERENCE = {
 } satisfies PedagogicalResource;
 
 const fisicamentePrompt = {
-  content: fisicamentePromptV2,
+  content: fisicamentePromptV2.replace('Sos FisicaMente,', 'Sos FísicaMente,'),
   id: 'fisicamente-kip-es',
-  version: 'v2',
+  version: 'v2.1',
 } satisfies PedagogicalResource;
 
 const clinicalInterventionsReference = {
@@ -40,5 +40,5 @@ export const FISICAMENTE_INSTRUCTIONS_V1 = composePedagogicalContext(
 export const FISICAMENTE_INSTRUCTIONS = composePedagogicalContext(
   fisicamentePrompt,
   [KNOWLEDGE_IN_PIECES_REFERENCE, clinicalInterventionsReference],
-  'fisicamente-kip-es-v2+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1',
+  'fisicamente-kip-es-v2.1+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1',
 );

@@ -53,7 +53,7 @@ describe('chat interface', () => {
     expect(
       document.querySelector('[data-role="assistant"] .message-author')
         ?.textContent,
-    ).toBe('FisicaMente');
+    ).toBe('FísicaMente');
     expect(client.sendMessage).toHaveBeenCalledWith(
       '¿Cuáles son los horarios?',
     );

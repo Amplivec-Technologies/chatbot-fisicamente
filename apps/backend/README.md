@@ -53,14 +53,15 @@ npm run dev --workspace @fisicamente/backend
 
 La API queda disponible en `http://localhost:8787`.
 
-## Configuración de FisicaMente
+## Configuración de FísicaMente
 
-`src/configuration/fisicamente.ts` compone el prompt activo `fisicamente-kip-es-v2.md`,
+`src/configuration/fisicamente.ts` aplica el nombre oficial al prompt
+`fisicamente-kip-es-v2.md` para generar la revisión 2.1. Luego incorpora
 la referencia de base `knowledge-in-pieces.md` y la síntesis con siete fuentes
 `kip-clinical-interventions-es-v1.md`, en ese orden. Las instrucciones principales
 tienen precedencia y las referencias amplían el marco interno del tutor.
 La API registra la versión compuesta
-`fisicamente-kip-es-v2+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1`.
+`fisicamente-kip-es-v2.1+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1`.
 La composición V1 queda disponible como `FISICAMENTE_INSTRUCTIONS_V1`.
 Las pruebas fijan las huellas de la V1 y de la composición activa para detectar
 cambios que requieran un nuevo identificador de versión.

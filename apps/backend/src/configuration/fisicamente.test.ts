@@ -18,7 +18,7 @@ async function fingerprint(content: string): Promise<string> {
   ).join('');
 }
 
-describe('FisicaMente configuration', () => {
+describe('FísicaMente configuration', () => {
   it('composes the original prompt and KiP reference with explicit precedence', () => {
     const { content, version } = FISICAMENTE_INSTRUCTIONS_V1;
 
@@ -58,16 +58,16 @@ describe('FisicaMente configuration', () => {
     );
   });
 
-  it('activates the V2 prompt with both references in order', async () => {
+  it('uses the official name and both references in order in V2.1', async () => {
     const { content, version } = FISICAMENTE_INSTRUCTIONS;
     const primary =
-      '<instrucciones-principales id="fisicamente-kip-es" version="v2">';
+      '<instrucciones-principales id="fisicamente-kip-es" version="v2.1">';
     const base = '<referencia id="knowledge-in-pieces-es" version="v1">';
     const clinical =
       '<referencia id="kip-clinical-interventions-es" version="v1">';
 
     expect(version).toBe(
-      'fisicamente-kip-es-v2+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1',
+      'fisicamente-kip-es-v2.1+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1',
     );
 
     expect(content).toMatch(/^Regla de precedencia:/);
@@ -75,11 +75,14 @@ describe('FisicaMente configuration', () => {
     expect(content.indexOf(base)).toBeGreaterThan(content.indexOf(primary));
     expect(content.indexOf(clinical)).toBeGreaterThan(content.indexOf(base));
     expect(content).toContain(
+      'Sos FísicaMente, un tutor conversacional de física.',
+    );
+    expect(content).toContain(
       'hasta tres frases breves y una sola pregunta central',
     );
 
     expect(await fingerprint(content)).toBe(
-      '154db1bedd9cc5662ff6bcbe5f257a99be2cfc626d030a6c91e102bb6228c32f',
+      'cfaa694bcd5c8cce3eb2b5b291d378064b089a88702ff2740740d89e2f992a9b',
     );
   });
 });

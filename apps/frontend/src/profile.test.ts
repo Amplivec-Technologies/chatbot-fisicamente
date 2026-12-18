@@ -2,28 +2,28 @@ import { describe, expect, it } from 'vitest';
 
 import page from '../index.html?raw';
 
-describe('FisicaMente profile', () => {
+describe('FísicaMente profile', () => {
   it('uses the official name and displays the updated profile and attribution', () => {
     const profile = new DOMParser().parseFromString(page, 'text/html');
     const normalizedPage = page.replace(/\s+/g, ' ');
 
-    expect(profile.title).toBe('FisicaMente | Tutor conversacional de física');
+    expect(profile.title).toBe('FísicaMente | Tutor conversacional de física');
     expect(
       profile
         .querySelector('meta[name="description"]')
         ?.getAttribute('content'),
-    ).toMatch(/^FisicaMente:/);
+    ).toMatch(/^FísicaMente:/);
     expect(profile.querySelector('.brand-name')?.textContent).toBe(
-      'FisicaMente',
+      'FísicaMente',
     );
     expect(profile.querySelector('.brand')?.getAttribute('aria-label')).toBe(
-      'FisicaMente, inicio',
+      'FísicaMente, inicio',
     );
     expect(profile.querySelector('#conversation-title')?.textContent).toBe(
-      'FisicaMente',
+      'FísicaMente',
     );
     expect(profile.querySelector('.message-author')?.textContent).toBe(
-      'FisicaMente',
+      'FísicaMente',
     );
     expect(normalizedPage).toContain(
       'Te ayudo a resolver problemas de física construyendo sentido conceptual juntos.',

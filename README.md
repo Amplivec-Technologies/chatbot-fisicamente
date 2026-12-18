@@ -1,6 +1,6 @@
-# Chatbot FisicaMente
+# Chatbot FísicaMente
 
-Monorepo del chatbot web multiproveedor de FisicaMente. El proyecto separa la
+Monorepo del chatbot web multiproveedor de FísicaMente. El proyecto separa la
 interfaz web de la API serverless para permitir que ambos componentes se
 desarrollen, prueben y desplieguen de forma independiente.
 
@@ -148,7 +148,7 @@ persistida y no generan una segunda llamada al proveedor.
 
 ## Configuracion del tutor
 
-FisicaMente conserva la metodología KiP y el estilo de entrevista clínica del GPT
+FísicaMente conserva la metodología KiP y el estilo de entrevista clínica del GPT
 original mediante recursos Markdown versionados y exclusivos del backend. La
 configuración activa combina el prompt V2 con la referencia KiP y una síntesis
 bibliográfica sobre entrevistas clínicas y cambio conceptual. El prompt tiene
@@ -157,7 +157,7 @@ cada uno en el rol que admite para las instrucciones.
 
 Las pruebas deterministas fijan las huellas, el orden de composición y los
 payloads de proveedores. La V1 se conserva para la comparación con la V2.
-La [guía del backend](apps/backend/README.md#configuración-de-fisicamente) explica
+La [guía del backend](apps/backend/README.md#configuración-de-físicamente) explica
 cómo generar respuestas comparables y aplicar la rúbrica pedagógica.
 
 La interfaz preserva el nombre, la descripción y las tres frases iniciales del

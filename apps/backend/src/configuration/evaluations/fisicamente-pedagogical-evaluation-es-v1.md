@@ -1,4 +1,4 @@
-# Evaluación pedagógica de FisicaMente v1
+# Evaluación pedagógica de FísicaMente v1
 
 ## Método
 

@@ -2,7 +2,7 @@
 
 Aplicación web adaptable del chatbot, desarrollada con Vite y TypeScript sin un
 framework de interfaz. La conversación se comunica con la API configurada y
-preserva la identidad, descripción y frases iniciales de FisicaMente.
+preserva la identidad, descripción y frases iniciales de FísicaMente.
 
 ## Configuracion local
 
