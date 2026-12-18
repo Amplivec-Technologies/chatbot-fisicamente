@@ -77,3 +77,18 @@ jobs:
         env:
           SOURCE_REVISION: ${{ github.sha }}
           VITE_API_URL: ${{ env.PRODUCTION_API_URL }}
+      - name: Verify custom domains and API CORS
+        env:
+          API_ORIGIN: https://fisicamente-api.amplivec.com
+          FRONTEND_ORIGIN: https://fisicamente.amplivec.com
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 \
+            --max-time 15 --output /dev/null "$FRONTEND_ORIGIN/"
+          allowed_origin=$(curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            --retry-delay 5 --max-time 15 --output /dev/null \
+            --write-out '%header{access-control-allow-origin}' \
+            --header "Origin: $FRONTEND_ORIGIN" "$API_ORIGIN/providers")
+          if [ "$allowed_origin" != "$FRONTEND_ORIGIN" ]; then
+            echo "The API did not allow the production frontend origin." >&2
+            exit 1
+          fi

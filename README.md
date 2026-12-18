@@ -53,20 +53,32 @@ Para contribuir, consultá [CONTRIBUTING.md](CONTRIBUTING.md).
 
 El workflow [Deploy production](.github/workflows/deploy.yml) se ejecuta al publicar cambios en `main` o manualmente desde GitHub Actions.
 Corre las verificaciones, aplica las migraciones de D1, publica la API, comprueba `GET /health` y publica el frontend.
+También verifica el acceso HTTPS a los dominios personalizados y que la API
+permita el origen del frontend mediante CORS.
 No configures un despliegue automático paralelo desde el panel de Cloudflare.
 
+- **Dominios:** el frontend usa `https://fisicamente.amplivec.com` y la API
+  `https://fisicamente-api.amplivec.com`. Las URLs `workers.dev` siguen habilitadas
+  durante la transición.
 - **GitHub:** creá el entorno protegido `production`, restringido a `main`, con los secretos `CLOUDFLARE_ACCOUNT_ID` y `CLOUDFLARE_API_TOKEN`.
   Limitá el token a la cuenta de producción y a los permisos de despliegue necesarios.
-  Definí `PRODUCTION_API_URL` como variable del repositorio con el origen HTTPS
-  de la API, sin barra final.
+  Cuando el primer despliegue con dominios personalizados pase las verificaciones,
+  actualizá la variable de repositorio `PRODUCTION_API_URL` a
+  `https://fisicamente-api.amplivec.com` y volvé a ejecutar el workflow.
 - **Cloudflare:** verificá que el `database_id` de [`apps/backend/wrangler.jsonc`](apps/backend/wrangler.jsonc) corresponda a la base D1 de producción.
-  Configurá `ALLOWED_ORIGIN` con los orígenes HTTPS permitidos del frontend,
-  separados por comas y sin `*`.
+  Antes de publicar los cambios con las rutas de Wrangler, `amplivec.com` debe estar
+  activo como zona DNS en la misma cuenta que los Workers. Para conservar el plan
+  gratuito, preservá los registros existentes al migrar la zona y cambiá los
+  servidores DNS en el registrador. Al vincular los dominios, Cloudflare crea sus
+  registros y emite los certificados HTTPS. `ALLOWED_ORIGIN` permite el nuevo
+  origen del frontend y el anterior.
   Para habilitar los tres proveedores, verificá sus modelos y parámetros de generación y los secretos del Worker: `GROQ_API_KEY`, `OPENAI_API_KEY` y `ANTHROPIC_API_KEY`.
   Para el acceso interno, cargá `INTERNAL_API_TOKEN` y `EXPORT_PSEUDONYM_KEY`
   como secretos del Worker, con valores aleatorios distintos de al menos 32 caracteres.
 - **Validación:**
-  comprobá que `GET /health` responda `200` y probá una conversación independiente de varios turnos por proveedor, con datos ficticios.
+  comprobá que `GET /health` responda `200` en el nuevo dominio de la API.
+  Desde `https://fisicamente.amplivec.com`, probá una conversación de varios turnos
+  con datos ficticios y verificá que se haya guardado en D1.
 - **Recuperación:** mantené las migraciones compatibles con la versión anterior y verificá un respaldo de D1 antes de una migración de riesgo.
   Si falla una publicación, restaurá la última versión aprobada del componente
   afectado desde Cloudflare Deployments.
@@ -110,7 +122,8 @@ Si ofrecés una versión modificada como servicio web, la sección 13 exige ofre
 
 - **Código desplegado:**
   los enlaces del pie del chatbot apuntan al código y a la licencia del commit del frontend.
-  La [API publica su propio enlace](https://chatbot-fisicamente-api.fisicamente.workers.dev/source) para identificar su código incluso si ambos componentes se despliegan o restauran por separado.
+  La [API publica su propio enlace](https://fisicamente-api.amplivec.com/source)
+  para identificar su código incluso si ambos componentes se despliegan o restauran por separado.
 - **Materiales excluidos:**
   el nombre, las marcas y los recursos de identidad visual, incluido el favicon, no se licencian bajo AGPL.
   Las obras bibliográficas citadas y demás materiales de terceros conservan sus propios derechos y licencias.

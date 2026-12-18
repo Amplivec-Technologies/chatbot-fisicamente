@@ -4,6 +4,13 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-11",
   "keep_vars": true,
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "fisicamente-api.amplivec.com",
+      "custom_domain": true,
+    },
+  ],
   "observability": {
     "enabled": true,
   },
@@ -16,7 +23,7 @@
   ],
   "vars": {
     "AI_PROVIDER": "groq",
-    "ALLOWED_ORIGIN": "https://chatbot-fisicamente.fisicamente.workers.dev",
+    "ALLOWED_ORIGIN": "https://fisicamente.amplivec.com,https://chatbot-fisicamente.fisicamente.workers.dev",
     "ANTHROPIC_MAX_COMPLETION_TOKENS": "1024",
     "ANTHROPIC_MODEL": "claude-haiku-4-5-20251001",
     "ANTHROPIC_TEMPERATURE": "0.2",
