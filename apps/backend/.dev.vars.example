@@ -1,15 +1,35 @@
-# Local development values only. Replace placeholders in .dev.vars.
+# Orígenes autorizados por CORS, separados por comas.
 ALLOWED_ORIGIN=http://localhost:5173
+
+# Proveedor activo: groq u openai.
 AI_PROVIDER=groq
-GROQ_API_KEY=replace-with-local-secret
+
+# Credencial privada de Groq. Completala en .dev.vars si usás Groq.
+GROQ_API_KEY=
+
+# Modelo de Groq.
 GROQ_MODEL=llama-3.3-70b-versatile
+
+# Aleatoriedad de Groq, entre 0 y 2.
 GROQ_TEMPERATURE=0.2
+
+# Límite máximo de tokens generados por Groq.
 GROQ_MAX_COMPLETION_TOKENS=1024
-# Generate independent values of at least 32 random characters for internal access.
+
+# Token de acceso interno. Usá un valor aleatorio de al menos 32 caracteres.
 INTERNAL_API_TOKEN=replace-with-a-long-random-internal-token
+
+# Seudonimiza exportaciones y cifra cursores. Usá 32+ caracteres aleatorios, distintos del token.
 EXPORT_PSEUDONYM_KEY=replace-with-a-different-long-random-key
-# To use OpenAI, set AI_PROVIDER=openai and uncomment its configuration.
-# OPENAI_API_KEY=replace-with-local-secret
-# OPENAI_MODEL=gpt-4.1-mini
-# OPENAI_TEMPERATURE=0.2
-# OPENAI_MAX_COMPLETION_TOKENS=1024
+
+# Credencial privada de OpenAI. Completala en .dev.vars si usás OpenAI.
+OPENAI_API_KEY=
+
+# Modelo de OpenAI.
+OPENAI_MODEL=gpt-4.1-mini
+
+# Aleatoriedad de OpenAI, entre 0 y 2.
+OPENAI_TEMPERATURE=0.2
+
+# Límite máximo de tokens generados por OpenAI.
+OPENAI_MAX_COMPLETION_TOKENS=1024

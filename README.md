@@ -10,6 +10,15 @@ El monorepo usa npm workspaces y separa dos aplicaciones:
 - [Backend](apps/backend): API en TypeScript sobre Cloudflare Workers.
 Usa Groq, OpenAI o Anthropic para generar respuestas y Cloudflare D1 para guardar las conversaciones.
 
+## Variables de entorno
+
+Consultá las plantillas para configurar el entorno local:
+
+- Frontend: [`apps/frontend/.env.example`](apps/frontend/.env.example) → `.env.local`.
+- Backend: [`apps/backend/.dev.vars.example`](apps/backend/.dev.vars.example) → `.dev.vars`.
+
+Git ignora `.env.local` y `.dev.vars`; solo se versionan las plantillas.
+
 ## Instalación y ejecución local
 
 Requisitos: Node.js 22.14 y npm 10.9 o posteriores.
