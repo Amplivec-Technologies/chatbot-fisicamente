@@ -2,6 +2,7 @@
   "name": "chatbot-fisicamente",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "Chatbot web multiproveedor de FísicaMente",
   "type": "module",
   "workspaces": [

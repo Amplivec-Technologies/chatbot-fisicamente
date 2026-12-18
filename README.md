@@ -95,3 +95,25 @@ Estas carpetas son la fuente de verdad para configurar y evaluar el comportamien
   Complementa las instrucciones principales.
 - [`evaluations`](apps/backend/src/configuration/evaluations): contiene casos de conversación y rúbricas para verificar si las respuestas cumplen los objetivos pedagógicos.
   Se usa en las evaluaciones y no se envía al modelo durante el chat.
+
+## Licencia
+
+Copyright © 2026 Maximiliano Malvicino y Margarita Rosario Escobar.
+
+El código y los materiales pedagógicos y de documentación originales se publican bajo la [GNU Affero General Public License, versión 3 exclusivamente](LICENSE)
+(`AGPL-3.0-only`).
+Incluye los prompts, las evaluaciones y los textos de referencia redactados para el proyecto.
+
+Podés usar, estudiar, modificar y redistribuir estos materiales, incluso con fines comerciales, conforme a la licencia.
+Si ofrecés una versión modificada como servicio web, la sección 13 exige ofrecer a sus usuarios el código fuente correspondiente, sin cargo.
+
+- **Código desplegado:**
+  los enlaces del pie del chatbot apuntan al código y a la licencia del commit del frontend.
+  La [API publica su propio enlace](https://chatbot-fisicamente-api.fisicamente.workers.dev/source) para identificar su código incluso si ambos componentes se despliegan o restauran por separado.
+- **Materiales excluidos:**
+  el nombre, las marcas y los recursos de identidad visual, incluido el favicon, no se licencian bajo AGPL.
+  Las obras bibliográficas citadas y demás materiales de terceros conservan sus propios derechos y licencias.
+  Las conversaciones, los datos personales, las credenciales y los servicios externos tampoco quedan comprendidos en la licencia.
+- **Dependencias:**
+  las herramientas de desarrollo y compilación conservan las licencias declaradas en [`package-lock.json`](package-lock.json).
+  El navegador recibe código auxiliar de Vite bajo licencia MIT; el [aviso correspondiente](apps/frontend/public/third-party-notices.txt) se publica junto al frontend.

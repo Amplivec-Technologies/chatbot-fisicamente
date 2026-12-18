@@ -21,6 +21,8 @@ import { consumeProviderAllowance } from './security/provider-usage-limiter';
 
 export { ProviderUsageLimiter } from './security/provider-usage-limiter';
 
+declare const DEPLOYED_SOURCE_REVISION: string | undefined;
+
 export interface Env extends ProviderEnvironment {
   ALLOWED_ORIGIN?: string;
   DB: D1Database;
@@ -37,6 +39,8 @@ export interface ConversationProcessor {
 const MAX_IDENTIFIER_LENGTH = 128;
 const MAX_REQUEST_BODY_BYTES = 65_536;
 const RATE_LIMIT_RETRY_SECONDS = 60;
+const SOURCE_REPOSITORY_URL =
+  'https://github.com/Amplivec-Technologies/chatbot-fisicamente';
 
 function getResponseHeaders(request: Request, env: Env): Headers {
   const headers = new Headers({
@@ -86,6 +90,20 @@ export async function handleRequest(
 ): Promise<Response> {
   const responseHeaders = getResponseHeaders(request, env);
   const url = new URL(request.url);
+
+  if (url.pathname === '/source' && request.method === 'GET') {
+    let sourceUrl = SOURCE_REPOSITORY_URL;
+
+    if (
+      typeof DEPLOYED_SOURCE_REVISION === 'string' &&
+      /^[0-9a-f]{40}$/.test(DEPLOYED_SOURCE_REVISION)
+    ) {
+      sourceUrl += `/tree/${DEPLOYED_SOURCE_REVISION}`;
+    }
+
+    responseHeaders.set('Location', sourceUrl);
+    return new Response(null, { headers: responseHeaders, status: 302 });
+  }
 
   if (url.pathname === '/health') {
     responseHeaders.delete('Access-Control-Allow-Origin');

@@ -153,6 +153,26 @@ describe('handleRequest', () => {
     expect(await response.json()).toEqual({ status: 'unavailable' });
   });
 
+  it('publishes the deployed API revision without consuming request limits', async () => {
+    const sourceRevision = '1234567890abcdef1234567890abcdef12345678';
+    vi.stubGlobal('DEPLOYED_SOURCE_REVISION', sourceRevision);
+
+    const response = await handleRequest(
+      new Request('https://api.example.com/source'),
+      env,
+    );
+
+    expect(response.status).toBe(302);
+
+    expect(response.headers.get('Location')).toBe(
+      `https://github.com/Amplivec-Technologies/chatbot-fisicamente/tree/${sourceRevision}`,
+    );
+
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(rateLimit).not.toHaveBeenCalled();
+    expect(databaseFirst).not.toHaveBeenCalled();
+  });
+
   it('replays a persisted response without consuming provider allowance', async () => {
     repositoryMocks.findRequest.mockResolvedValue({
       response: conversationResponse,

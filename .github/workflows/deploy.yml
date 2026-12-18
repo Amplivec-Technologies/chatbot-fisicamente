@@ -53,10 +53,27 @@ jobs:
       - name: Apply production migrations
         run: npm run db:migrate:remote
       - name: Deploy API
-        run: npm run deploy:backend
+        run: |
+          npm run deploy --workspace @fisicamente/backend -- \
+            --define "DEPLOYED_SOURCE_REVISION:\"$GITHUB_SHA\""
       - name: Verify API infrastructure
         run: curl --fail --retry 5 --retry-all-errors --retry-delay 5 "$PRODUCTION_API_URL/health"
+      - name: Verify API source link
+        env:
+          EXPECTED_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if source_url=$(curl --fail --silent --show-error --output /dev/null \
+              --max-time 10 --write-out '%{redirect_url}' "$PRODUCTION_API_URL/source") &&
+              [ "$source_url" = "$EXPECTED_SOURCE_URL" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          printf 'Expected source link %s; received %s\n' "$EXPECTED_SOURCE_URL" "$source_url" >&2
+          exit 1
       - name: Deploy frontend
         run: npm run deploy:frontend
         env:
+          SOURCE_REVISION: ${{ github.sha }}
           VITE_API_URL: ${{ env.PRODUCTION_API_URL }}
