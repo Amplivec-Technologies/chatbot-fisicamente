@@ -186,6 +186,7 @@ button:focus-visible,
   gap: var(--space-2);
   color: var(--brand-pale);
   font-size: 0.875rem;
+  white-space: nowrap;
 }
 
 .header-actions {
@@ -410,13 +411,10 @@ textarea[aria-invalid='true']::placeholder {
 }
 
 .composer-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
   margin-top: var(--space-1);
   color: var(--brand-pale);
   font-size: 0.8125rem;
+  text-align: right;
 }
 
 .composer-meta p,
@@ -451,19 +449,11 @@ textarea[aria-invalid='true']::placeholder {
   font-weight: 700;
 }
 
-.privacy-note,
 .attribution {
+  margin: var(--space-1) 0 0;
   color: var(--brand-pale);
   font-size: 0.8125rem;
   text-align: center;
-}
-
-.privacy-note {
-  margin: var(--space-2) 0 0;
-}
-
-.attribution {
-  margin: var(--space-1) 0 0;
 }
 
 .legal-links {
@@ -575,16 +565,6 @@ textarea[aria-invalid='true']::placeholder {
 
   .message {
     max-width: min(85%, 42rem);
-  }
-}
-
-@media (pointer: coarse) {
-  #message-help {
-    display: none;
-  }
-
-  .composer-meta {
-    justify-content: flex-end;
   }
 }
 

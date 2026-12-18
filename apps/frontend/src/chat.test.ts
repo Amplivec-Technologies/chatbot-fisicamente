@@ -60,8 +60,8 @@ describe('chat interface', () => {
   });
 
   it.each([
-    [0, '¿Me ayudás con un problema?'],
-    [1, 'Quiero entender un concepto'],
+    [0, 'Ayudame con un problema'],
+    [1, 'Explicame un concepto'],
     [2, 'Proponeme un problema'],
   ])(
     'sends the displayed text for starter %i',

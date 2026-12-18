@@ -60,10 +60,10 @@
             aria-label="Frases para iniciar una conversación"
           >
             <button type="button" data-conversation-starter>
-              ¿Me ayudás con un problema?
+              Ayudame con un problema
             </button>
             <button type="button" data-conversation-starter>
-              Quiero entender un concepto
+              Explicame un concepto
             </button>
             <button type="button" data-conversation-starter>
               Proponeme un problema
@@ -107,20 +107,17 @@
               rows="1"
               maxlength="600"
               placeholder="Escribí tu consulta..."
-              aria-describedby="message-help message-error"
+              aria-describedby="message-error"
               required
             ></textarea>
             <button type="submit" aria-label="Enviar mensaje">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+              <svg viewBox="1.5 -0.75 24 24" aria-hidden="true">
                 <path d="m5 12 14-7-4 14-3-6-7-1Z"></path>
                 <path d="m12 13 7-8"></path>
               </svg>
             </button>
           </div>
           <div class="composer-meta">
-            <p id="message-help">
-              Enter para enviar · Shift + Enter para una nueva línea
-            </p>
             <p><span id="character-count">0</span>/600</p>
           </div>
           <div class="request-status">
@@ -142,15 +139,12 @@
             </button>
           </div>
         </form>
-        <p class="privacy-note">
-          No compartas información personal o sensible.
-        </p>
         <nav class="legal-links" aria-label="Información legal">
           <a href="/politica-de-privacidad">Política de Privacidad</a>
           <a href="/terminos-de-uso">Términos y Condiciones de Uso</a>
         </nav>
         <p class="attribution">
-          Proyecto de código abierto desarrollado por
+          Desarrollado por
           <a href="https://amplivec.com/">Amplivec Technologies</a>.
         </p>
       </footer>
