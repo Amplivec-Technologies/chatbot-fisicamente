@@ -8,7 +8,8 @@ El monorepo usa npm workspaces y separa dos aplicaciones:
 
 - [Frontend](apps/frontend): interfaz web en TypeScript con Vite, sin framework de interfaz, desplegada en Cloudflare Workers Static Assets.
 - [Backend](apps/backend): API en TypeScript sobre Cloudflare Workers.
-Usa Groq, OpenAI o Anthropic para generar respuestas y Cloudflare D1 para guardar las conversaciones.
+  Usa Groq, OpenAI o Anthropic para generar respuestas y Cloudflare D1 para guardar
+  las conversaciones.
 
 ## Variables de entorno
 
@@ -55,13 +56,18 @@ Corre las verificaciones, aplica las migraciones de D1, publica la API, comprueb
 No configures un despliegue automático paralelo desde el panel de Cloudflare.
 
 - **GitHub:** creá el entorno protegido `production`, restringido a `main`, con los secretos `CLOUDFLARE_ACCOUNT_ID` y `CLOUDFLARE_API_TOKEN`.
-Limitá el token a la cuenta de producción y a los permisos de despliegue necesarios.
-Definí `PRODUCTION_API_URL` como variable del repositorio con el origen HTTPS de la API, sin barra final.
+  Limitá el token a la cuenta de producción y a los permisos de despliegue necesarios.
+  Definí `PRODUCTION_API_URL` como variable del repositorio con el origen HTTPS
+  de la API, sin barra final.
 - **Cloudflare:** verificá que el `database_id` de [`apps/backend/wrangler.jsonc`](apps/backend/wrangler.jsonc) corresponda a la base D1 de producción.
-Configurá `ALLOWED_ORIGIN` con los orígenes HTTPS permitidos del frontend, separados por comas y sin `*`.
-Configurá el proveedor y cargá su clave como secreto del Worker (`GROQ_API_KEY` u `OPENAI_API_KEY`).
-Para el acceso interno, cargá `INTERNAL_API_TOKEN` y `EXPORT_PSEUDONYM_KEY` como secretos del Worker, con valores aleatorios distintos de al menos 32 caracteres.
+  Configurá `ALLOWED_ORIGIN` con los orígenes HTTPS permitidos del frontend,
+  separados por comas y sin `*`.
+  Configurá el proveedor y cargá su clave como secreto del Worker (`GROQ_API_KEY` u `OPENAI_API_KEY`).
+  Para el acceso interno, cargá `INTERNAL_API_TOKEN` y `EXPORT_PSEUDONYM_KEY`
+  como secretos del Worker, con valores aleatorios distintos de al menos 32 caracteres.
 - **Validación:** comprobá que `GET /health` responda `200` y probá una conversación de varios turnos desde el frontend publicado, con datos ficticios.
 - **Recuperación:** mantené las migraciones compatibles con la versión anterior y verificá un respaldo de D1 antes de una migración de riesgo.
-Si falla una publicación, restaurá la última versión aprobada del componente afectado desde Cloudflare Deployments.
-Si el problema afecta a D1, verificá el respaldo o punto de recuperación en una base aislada antes de reemplazar producción.
+  Si falla una publicación, restaurá la última versión aprobada del componente
+  afectado desde Cloudflare Deployments.
+  Si el problema afecta a D1, verificá el respaldo o punto de recuperación en una
+  base aislada antes de reemplazar producción.
