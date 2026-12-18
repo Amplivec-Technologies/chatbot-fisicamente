@@ -1,4 +1,4 @@
-import type { AIProvider } from '../conversation';
+import type { AIProvider, ProviderMetadata } from '../conversation';
 import { AnthropicProvider } from './anthropic-provider';
 import { GroqProvider } from './groq-provider';
 import { OpenAIProvider } from './openai-provider';
@@ -6,6 +6,7 @@ import { OpenAIProvider } from './openai-provider';
 const PROVIDER_NAMES = ['groq', 'openai', 'anthropic'] as const;
 
 export type AIProviderName = (typeof PROVIDER_NAMES)[number];
+export const DEFAULT_PROVIDER = 'groq';
 
 const MAX_COMPLETION_TOKENS: Readonly<Record<AIProviderName, number>> = {
   anthropic: 1_024,
@@ -32,63 +33,44 @@ export interface ProviderEnvironment {
 export function createAIProvider(
   env: ProviderEnvironment,
   fetcher: typeof fetch = fetch,
+  selection?: ProviderMetadata,
 ): AIProvider {
-  const providerName = requireProviderName(env.AI_PROVIDER);
+  const name = requireProviderName(selection?.name ?? env.AI_PROVIDER);
+  const prefix = name.toUpperCase() as Uppercase<AIProviderName>;
+  const config = {
+    apiKey: requireValue(env[`${prefix}_API_KEY`], `${prefix}_API_KEY`),
+    model: requireValue(
+      selection?.model ?? env[`${prefix}_MODEL`],
+      `${prefix}_MODEL`,
+    ),
+    maxCompletionTokens: parseCompletionLimit(
+      env[`${prefix}_MAX_COMPLETION_TOKENS`],
+      `${prefix}_MAX_COMPLETION_TOKENS`,
+      MAX_COMPLETION_TOKENS[name],
+    ),
+    temperature: parseOptionalNumber(
+      env[`${prefix}_TEMPERATURE`],
+      `${prefix}_TEMPERATURE`,
+    ),
+  };
 
-  if (providerName === 'anthropic') {
-    return new AnthropicProvider(
-      {
-        apiKey: requireValue(env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY'),
-        maxCompletionTokens: parseCompletionLimit(
-          env.ANTHROPIC_MAX_COMPLETION_TOKENS,
-          'ANTHROPIC_MAX_COMPLETION_TOKENS',
-          MAX_COMPLETION_TOKENS.anthropic,
-        ),
-        model: requireValue(env.ANTHROPIC_MODEL, 'ANTHROPIC_MODEL'),
-        temperature: parseOptionalNumber(
-          env.ANTHROPIC_TEMPERATURE,
-          'ANTHROPIC_TEMPERATURE',
-        ),
-      },
-      fetcher,
-    );
+  switch (name) {
+    case 'anthropic':
+      return new AnthropicProvider(config, fetcher);
+    case 'groq':
+      return new GroqProvider(config, fetcher);
+    case 'openai':
+      return new OpenAIProvider(config, fetcher);
   }
+}
 
-  if (providerName === 'groq') {
-    return new GroqProvider(
-      {
-        apiKey: requireValue(env.GROQ_API_KEY, 'GROQ_API_KEY'),
-        maxCompletionTokens: parseCompletionLimit(
-          env.GROQ_MAX_COMPLETION_TOKENS,
-          'GROQ_MAX_COMPLETION_TOKENS',
-          MAX_COMPLETION_TOKENS.groq,
-        ),
-        model: requireValue(env.GROQ_MODEL, 'GROQ_MODEL'),
-        temperature: parseOptionalNumber(
-          env.GROQ_TEMPERATURE,
-          'GROQ_TEMPERATURE',
-        ),
-      },
-      fetcher,
-    );
-  }
-
-  return new OpenAIProvider(
-    {
-      apiKey: requireValue(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
-      maxCompletionTokens: parseCompletionLimit(
-        env.OPENAI_MAX_COMPLETION_TOKENS,
-        'OPENAI_MAX_COMPLETION_TOKENS',
-        MAX_COMPLETION_TOKENS.openai,
-      ),
-      model: requireValue(env.OPENAI_MODEL, 'OPENAI_MODEL'),
-      temperature: parseOptionalNumber(
-        env.OPENAI_TEMPERATURE,
-        'OPENAI_TEMPERATURE',
-      ),
-    },
-    fetcher,
-  );
+export function listProviders(
+  env: ProviderEnvironment,
+): Array<{ name: string; model: string | null }> {
+  return PROVIDER_NAMES.map((name) => {
+    const prefix = name.toUpperCase() as Uppercase<AIProviderName>;
+    return { model: env[`${prefix}_MODEL`]?.trim() || null, name };
+  });
 }
 
 export function getProviderName(

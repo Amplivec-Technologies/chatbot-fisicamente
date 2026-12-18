@@ -5,6 +5,16 @@ export interface ConversationMessage {
   role: ConversationMessageRole;
 }
 
+export interface ProviderSelection {
+  model: string;
+  name: string;
+}
+
+export interface ProviderCatalog {
+  defaultProvider: string;
+  providers: Array<{ model: string | null; name: string }>;
+}
+
 interface ConversationContext {
   conversationId: string;
   messages: readonly ConversationMessage[];
@@ -15,6 +25,7 @@ interface ConversationRequest {
   context: ConversationContext;
   conversationId: string;
   message: string;
+  provider?: ProviderSelection;
   requestId: string;
   sessionId: string;
 }
@@ -22,6 +33,7 @@ interface ConversationRequest {
 interface ConversationResponse {
   conversationId: string;
   message: ConversationMessage;
+  metadata?: { provider?: ProviderSelection };
   requestId: string;
   sessionId: string;
 }
@@ -30,14 +42,22 @@ interface ConversationState {
   conversationId: string;
   messages: ConversationMessage[];
   pendingRequest?: ConversationRequest;
+  provider?: ProviderSelection;
+  providerLocked?: boolean;
   sessionId: string;
 }
 
 export interface ConversationClient {
   getMessages(): readonly ConversationMessage[];
   getPendingMessage(): string | null;
+  getProvider(): ProviderSelection | undefined;
+  getProviders(): Promise<ProviderCatalog>;
+  isProviderLocked(): boolean;
   retryLastMessage(): Promise<ConversationMessage>;
-  sendMessage(message: string): Promise<ConversationMessage>;
+  sendMessage(
+    message: string,
+    provider?: ProviderSelection,
+  ): Promise<ConversationMessage>;
   startNewConversation(): void;
 }
 
@@ -94,6 +114,26 @@ export function createConversationClient(
       return pendingRequest?.request.message ?? null;
     },
 
+    getProvider(): ProviderSelection | undefined {
+      return state.provider ?? state.pendingRequest?.provider;
+    },
+
+    async getProviders(): Promise<ProviderCatalog> {
+      const url = new URL('/providers', new URL(apiUrl, window.location.href));
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS),
+      });
+      const body: unknown = await readJson(response);
+
+      if (!response.ok || !isProviderCatalog(body)) {
+        throw new Error('No se pudieron cargar los modelos disponibles.');
+      }
+
+      return body;
+    },
+
+    isProviderLocked,
+
     async retryLastMessage(): Promise<ConversationMessage> {
       if (pendingRequest === null) {
         throw new ConversationApiError(
@@ -106,7 +146,10 @@ export function createConversationClient(
       return executeRequest(pendingRequest);
     },
 
-    async sendMessage(message: string): Promise<ConversationMessage> {
+    async sendMessage(
+      message: string,
+      provider?: ProviderSelection,
+    ): Promise<ConversationMessage> {
       if (activeRequest) {
         throw new ConversationApiError(
           'request_in_progress',
@@ -115,6 +158,11 @@ export function createConversationClient(
         );
       }
 
+      if (!isProviderLocked() && provider !== undefined) {
+        state.provider = { ...provider };
+      }
+
+      const selection = state.provider ?? state.pendingRequest?.provider;
       const contextMessages = limitContext(state.messages);
       const userMessage: ConversationMessage = {
         content: message,
@@ -128,11 +176,16 @@ export function createConversationClient(
         },
         conversationId: state.conversationId,
         message,
+        ...(state.messages.length === 0 && selection !== undefined
+          ? { provider: selection }
+          : {}),
         requestId: crypto.randomUUID(),
         sessionId: state.sessionId,
       };
 
       pendingRequest = { request, userMessage };
+      state.providerLocked = true;
+      state.provider = selection;
       state.pendingRequest = request;
       persistState(storage, state);
 
@@ -149,6 +202,14 @@ export function createConversationClient(
       persistState(storage, state);
     },
   };
+
+  function isProviderLocked(): boolean {
+    return (
+      state.providerLocked === true ||
+      state.messages.length > 0 ||
+      pendingRequest !== null
+    );
+  }
 
   async function executeRequest(pending: {
     request: ConversationRequest;
@@ -190,6 +251,10 @@ export function createConversationClient(
         pending.userMessage,
         body.message,
       ]);
+      if (isProviderSelection(body.metadata?.provider)) {
+        state.provider = body.metadata.provider;
+      }
+
       pendingRequest = null;
       delete state.pendingRequest;
       persistState(storage, state);
@@ -201,6 +266,15 @@ export function createConversationClient(
       if (!normalized.retryable) {
         pendingRequest = null;
         delete state.pendingRequest;
+
+        if (
+          normalized.code === 'provider_selection_unavailable' &&
+          state.messages.length === 0
+        ) {
+          delete state.provider;
+          delete state.providerLocked;
+        }
+
         persistState(storage, state);
       }
 
@@ -294,6 +368,12 @@ function getUserErrorMessage(code: string): string {
       return 'Hay muchas consultas en este momento. Esperá un momento y reintentá.';
     case 'provider_quota_exceeded':
       return 'El servicio alcanzó su límite de uso. Intentá más tarde.';
+    case 'provider_authentication_failed':
+      return 'El proveedor no pudo autenticarse. Iniciá un chat nuevo para elegir otro.';
+    case 'provider_selection_unavailable':
+      return 'El proveedor o modelo elegido no está disponible. Podés elegir otro.';
+    case 'conversation_provider_conflict':
+      return 'El proveedor y el modelo de esta conversación no se pueden cambiar.';
     case 'provider_timeout':
       return 'La respuesta está tardando demasiado. Podés reintentar.';
     case 'provider_unavailable':
@@ -391,6 +471,9 @@ function isConversationState(value: unknown): value is ConversationState {
     Array.isArray(state.messages) &&
     state.messages.length <= MAX_STORED_MESSAGES &&
     state.messages.every(isConversationMessage) &&
+    (state.provider === undefined || isProviderSelection(state.provider)) &&
+    (state.providerLocked === undefined ||
+      typeof state.providerLocked === 'boolean') &&
     (state.pendingRequest === undefined ||
       isPendingRequest(
         state.pendingRequest,
@@ -416,6 +499,7 @@ function isPendingRequest(
     request.sessionId === sessionId &&
     isNonEmptyString(request.requestId) &&
     isNonEmptyString(request.message) &&
+    (request.provider === undefined || isProviderSelection(request.provider)) &&
     request.message.length <= MAX_MESSAGE_LENGTH &&
     typeof request.context === 'object' &&
     request.context !== null &&
@@ -461,4 +545,32 @@ function isConversationResponse(
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isProviderSelection(value: unknown): value is ProviderSelection {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const provider = value as Partial<ProviderSelection>;
+
+  return isNonEmptyString(provider.name) && isNonEmptyString(provider.model);
+}
+
+function isProviderCatalog(value: unknown): value is ProviderCatalog {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const catalog = value as Partial<ProviderCatalog>;
+
+  return (
+    isNonEmptyString(catalog.defaultProvider) &&
+    Array.isArray(catalog.providers) &&
+    catalog.providers.every(
+      (option) =>
+        isProviderSelection(option) ||
+        (option?.model === null && isNonEmptyString(option.name)),
+    )
+  );
 }

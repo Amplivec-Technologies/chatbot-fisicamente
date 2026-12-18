@@ -460,6 +460,7 @@ async function pseudonymizeConversation(
         sequence: message.sequence,
       })),
     ),
+    provider: conversation.provider,
     requests: await Promise.all(
       conversation.requests.map(async (request) => ({
         error: request.error,

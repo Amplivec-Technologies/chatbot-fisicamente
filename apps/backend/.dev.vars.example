@@ -1,7 +1,7 @@
 # Orígenes autorizados por CORS, separados por comas.
 ALLOWED_ORIGIN=http://localhost:5173
 
-# Proveedor activo: groq, openai o anthropic.
+# Proveedor de la evaluación pedagógica local: groq, openai o anthropic.
 AI_PROVIDER=groq
 
 # Credencial privada de Groq. Completala en .dev.vars si usás Groq.

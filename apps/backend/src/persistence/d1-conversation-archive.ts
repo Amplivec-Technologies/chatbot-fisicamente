@@ -40,6 +40,7 @@ export interface ArchivedConversation {
   conversationId: string;
   createdAt: string;
   messages: ArchivedMessage[];
+  provider: ArchivedRequest['provider'];
   requests: ArchivedRequest[];
   sessionId: string;
   updatedAt: string;
@@ -89,6 +90,8 @@ interface ConversationRow {
   created_at: string;
   message_count: number;
   payload_bytes: number;
+  provider_name: string | null;
+  provider_model: string | null;
   request_count: number;
   resource_count: number;
   updated_at: string;
@@ -176,8 +179,8 @@ export class D1ConversationArchive {
     for (const [value, sql] of [
       [filters.from, 'requests.recorded_at >= ?'],
       [filters.to, 'requests.recorded_at < ?'],
-      [filters.provider, 'requests.provider_name = ?'],
-      [filters.model, 'requests.provider_model = ?'],
+      [filters.provider, 'conversations.provider_name = ?'],
+      [filters.model, 'conversations.provider_model = ?'],
       [filters.instructionVersion, 'requests.instruction_version = ?'],
     ] as const) {
       if (value !== undefined) {
@@ -197,8 +200,8 @@ export class D1ConversationArchive {
             conversations.updated_at,
             archive_parameters.snapshot_at
           ) AS updated_at,
-          latest.provider_name,
-          latest.provider_model,
+          conversations.provider_name,
+          conversations.provider_model,
           latest.instruction_version,
           (SELECT count(*) FROM requests
             WHERE conversation_id = conversations.id
@@ -272,6 +275,8 @@ export class D1ConversationArchive {
           conversations.session_id,
           conversations.created_at,
           conversations.updated_at,
+          conversations.provider_name,
+          conversations.provider_model,
           (SELECT count(*) FROM messages
             INNER JOIN requests ON requests.id = messages.request_id
             WHERE messages.conversation_id = conversations.id
@@ -324,12 +329,14 @@ export class D1ConversationArchive {
         this.#database
           .prepare(
             `SELECT
-              id, instruction_version, provider_name, provider_model,
+              requests.id, instruction_version,
+              conversations.provider_name, conversations.provider_model,
               input_tokens, output_tokens, total_tokens, recorded_at, status,
               error_code, error_source, error_retryable, finished_at
             FROM requests
+            INNER JOIN conversations ON conversations.id = requests.conversation_id
             WHERE conversation_id = ? AND finished_at <= ?
-            ORDER BY recorded_at, id`,
+            ORDER BY recorded_at, requests.id`,
           )
           .bind(conversationId, snapshotAt),
         this.#database
@@ -371,6 +378,14 @@ export class D1ConversationArchive {
           sequence: message.sequence,
         }),
       ),
+      provider:
+        conversation.provider_name === null ||
+        conversation.provider_model === null
+          ? null
+          : {
+              name: conversation.provider_name,
+              model: conversation.provider_model,
+            },
       requests: (requestResult.results as unknown as RequestRow[]).map(
         (request) => toRequest(request, knowledge.get(request.id) ?? []),
       ),

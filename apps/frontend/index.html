@@ -98,6 +98,21 @@
       </section>
 
       <footer class="composer-area">
+        <div class="provider-field">
+          <label for="conversation-provider">Proveedor y modelo</label>
+          <select
+            id="conversation-provider"
+            aria-describedby="provider-status"
+            disabled
+          >
+            <option value="groq">Groq</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+          </select>
+          <p id="provider-status" role="status">
+            Podés elegir antes de enviar el primer mensaje.
+          </p>
+        </div>
         <form id="message-form" class="composer" novalidate>
           <label for="message-input">Tu mensaje</label>
           <div class="input-row">

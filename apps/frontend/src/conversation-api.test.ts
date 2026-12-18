@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createConversationClient } from './conversation-api';
+import {
+  createConversationClient,
+  type ProviderSelection,
+} from './conversation-api';
 
 interface PostedRequest {
   context: {
@@ -10,6 +13,7 @@ interface PostedRequest {
   };
   conversationId: string;
   message: string;
+  provider?: ProviderSelection;
   requestId: string;
   sessionId: string;
 }
@@ -78,6 +82,41 @@ describe('conversation API client', () => {
     ]);
     expect(requests[1].conversationId).toBe(requests[0].conversationId);
     expect(requests[1].sessionId).toBe(requests[0].sessionId);
+  });
+
+  it('allows changing an unconfigured provider in the same conversation', async () => {
+    const requests: PostedRequest[] = [];
+    const succeed = createSuccessfulFetch(requests, ['unused', 'Respuesta']);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (_url, request) => {
+        requests.push(JSON.parse(request?.body as string) as PostedRequest);
+
+        return Response.json(
+          {
+            error: { code: 'provider_selection_unavailable', retryable: false },
+          },
+          { status: 422 },
+        );
+      })
+      .mockImplementation(succeed);
+
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createConversationClient('https://api.example.com');
+
+    await expect(
+      client.sendMessage('Pregunta', { name: 'openai', model: 'openai-model' }),
+    ).rejects.toMatchObject({ code: 'provider_selection_unavailable' });
+
+    expect(client.isProviderLocked()).toBe(false);
+    expect(client.getProvider()).toBeUndefined();
+
+    const selected = { name: 'groq', model: 'groq-model' };
+    await client.sendMessage('Pregunta', selected);
+
+    expect(requests[1].conversationId).toBe(requests[0].conversationId);
+    expect(requests[1].provider).toEqual(selected);
+    expect(client.isProviderLocked()).toBe(true);
   });
 
   it('starts an isolated conversation while preserving the browser session', async () => {

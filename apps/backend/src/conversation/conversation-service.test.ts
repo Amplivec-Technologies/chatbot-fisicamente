@@ -55,6 +55,7 @@ function createRepository(
     completeRequest: vi.fn().mockResolvedValue(undefined),
     failRequest: vi.fn().mockResolvedValue(undefined),
     findById: vi.fn().mockResolvedValue(null),
+    findProvider: vi.fn().mockResolvedValue(null),
     findRequest: vi.fn().mockResolvedValue(null),
     startRequest: vi.fn().mockResolvedValue(true),
     ...overrides,

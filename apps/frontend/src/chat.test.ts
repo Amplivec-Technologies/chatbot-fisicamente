@@ -13,6 +13,12 @@ function createClient(): ConversationClient {
   return {
     getMessages: vi.fn().mockReturnValue([]),
     getPendingMessage: vi.fn().mockReturnValue(null),
+    getProvider: vi.fn().mockReturnValue(undefined),
+    getProviders: vi.fn().mockResolvedValue({
+      defaultProvider: 'groq',
+      providers: [{ name: 'groq', model: 'test-model' }],
+    }),
+    isProviderLocked: vi.fn().mockReturnValue(false),
     retryLastMessage: vi.fn().mockResolvedValue({
       content: 'Respuesta reintentada',
       role: 'assistant',
@@ -29,6 +35,67 @@ describe('chat interface', () => {
   beforeEach(() => {
     document.body.innerHTML = chatMarkup;
     Element.prototype.scrollTo = vi.fn();
+  });
+
+  it('lets the user choose another provider after a rejected first selection', async () => {
+    const client = createClient();
+    vi.mocked(client.getProviders).mockResolvedValue({
+      defaultProvider: 'groq',
+      providers: [
+        { model: 'groq-model', name: 'groq' },
+        { model: 'openai-model', name: 'openai' },
+        { model: 'claude-model', name: 'anthropic' },
+      ],
+    });
+    vi.mocked(client.sendMessage).mockRejectedValueOnce(
+      new ConversationApiError(
+        'provider_selection_unavailable',
+        'Podés elegir otro.',
+        {
+          retryable: false,
+        },
+      ),
+    );
+    initializeChat(document, client);
+    const select = document.querySelector<HTMLSelectElement>(
+      '#conversation-provider',
+    )!;
+    const form = document.querySelector<HTMLFormElement>('#message-form')!;
+    const input =
+      document.querySelector<HTMLTextAreaElement>('#message-input')!;
+
+    await vi.waitFor(() =>
+      expect(select.options[1].textContent).toBe('OpenAI · openai-model'),
+    );
+    expect(select.value).toBe('groq');
+    expect(select.options).toHaveLength(3);
+    select.value = 'openai';
+    select.dispatchEvent(new Event('change'));
+    input.value = '¿Qué es la fuerza?';
+    form.requestSubmit();
+
+    expect(select.disabled).toBe(true);
+    await vi.waitFor(() => expect(select.disabled).toBe(false));
+    expect(input.value).toBe('¿Qué es la fuerza?');
+    expect(document.querySelector('#message-error')?.textContent).toBe(
+      'Podés elegir otro.',
+    );
+    select.value = 'anthropic';
+    select.dispatchEvent(new Event('change'));
+    form.requestSubmit();
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-role="assistant"]')).not.toBeNull(),
+    );
+    expect(client.sendMessage).toHaveBeenLastCalledWith('¿Qué es la fuerza?', {
+      model: 'claude-model',
+      name: 'anthropic',
+    });
+    expect(select.value).toBe('anthropic');
+    expect(select.disabled).toBe(true);
+    document.querySelector<HTMLButtonElement>('#new-conversation')!.click();
+    expect(select.value).toBe('groq');
+    expect(select.disabled).toBe(false);
   });
 
   it('sends the user message and displays the API response', async () => {
@@ -92,8 +159,7 @@ describe('chat interface', () => {
 
   it('shows an accessible error when the API request fails', async () => {
     const client: ConversationClient = {
-      getMessages: vi.fn().mockReturnValue([]),
-      getPendingMessage: vi.fn().mockReturnValue(null),
+      ...createClient(),
       retryLastMessage: vi.fn(),
       sendMessage: vi.fn().mockRejectedValue(new Error('Network error')),
       startNewConversation: vi.fn(),

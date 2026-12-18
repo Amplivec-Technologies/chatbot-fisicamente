@@ -34,6 +34,10 @@ export interface ConversationRepository {
   ): Promise<void>;
   failRequest(failure: ConversationRequestFailure): Promise<void>;
   findById(conversationId: string): Promise<Conversation | null>;
+  findProvider(
+    conversationId: string,
+    sessionId: string,
+  ): Promise<ProviderMetadata | null>;
   findRequest(
     request: Pick<
       ConversationRequestStart,
@@ -48,6 +52,7 @@ export interface ConversationRequestStart {
   instructionVersion: string;
   message: string;
   messages: readonly ConversationMessage[];
+  provider?: ProviderMetadata;
   requestId: string;
   sessionId: string;
 }

@@ -12,6 +12,7 @@ const repositoryMocks = vi.hoisted(() => ({
   completeRequest: vi.fn(),
   failRequest: vi.fn(),
   findById: vi.fn(),
+  findProvider: vi.fn(),
   findRequest: vi.fn(),
   startRequest: vi.fn(),
 }));
@@ -30,6 +31,7 @@ vi.mock('./persistence', () => ({
     completeRequest = repositoryMocks.completeRequest;
     failRequest = repositoryMocks.failRequest;
     findById = repositoryMocks.findById;
+    findProvider = repositoryMocks.findProvider;
     findRequest = repositoryMocks.findRequest;
     startRequest = repositoryMocks.startRequest;
   },
@@ -93,6 +95,7 @@ describe('handleRequest', () => {
     repositoryMocks.completeRequest.mockReset().mockResolvedValue(undefined);
     repositoryMocks.failRequest.mockReset().mockResolvedValue(undefined);
     repositoryMocks.findById.mockReset().mockResolvedValue(null);
+    repositoryMocks.findProvider.mockReset().mockResolvedValue(null);
     repositoryMocks.findRequest.mockReset().mockResolvedValue(null);
     repositoryMocks.startRequest.mockReset().mockResolvedValue(true);
     archiveMocks.getById.mockReset().mockResolvedValue(null);
@@ -747,7 +750,10 @@ describe('handleRequest', () => {
       REQUEST_RATE_LIMITER: env.REQUEST_RATE_LIMITER,
     };
     const request = new Request('https://api.example.com/', {
-      body: JSON.stringify(conversationRequest),
+      body: JSON.stringify({
+        ...conversationRequest,
+        provider: { model: 'openai-test-model', name: 'openai' },
+      }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     });
@@ -755,15 +761,101 @@ describe('handleRequest', () => {
     const response = await handleRequest(request, invalidEnv);
     const body = await response.json();
 
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(422);
     expect(body).toEqual({
       error: {
-        code: 'service_configuration_invalid',
-        message: 'The service is not configured correctly',
+        code: 'provider_selection_unavailable',
+        message:
+          'The selected provider and model are not available for new conversations',
         retryable: false,
       },
     });
     expect(JSON.stringify(body)).not.toContain('secret-openai-key');
+    expect(repositoryMocks.startRequest).not.toHaveBeenCalled();
+    expect(providerUsageFetch).not.toHaveBeenCalled();
+  });
+
+  it('lists all three providers without exposing whether secrets are present', async () => {
+    const response = await handleRequest(
+      new Request('https://api.example.com/providers'),
+      {
+        ...env,
+        ANTHROPIC_MODEL: 'claude-configured-model',
+        OPENAI_API_KEY: 'secret-openai-key',
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      defaultProvider: 'groq',
+      providers: [
+        { model: env.GROQ_MODEL, name: 'groq' },
+        { model: null, name: 'openai' },
+        { model: 'claude-configured-model', name: 'anthropic' },
+      ],
+    });
+  });
+
+  it('uses the stored model when the current provider configuration changes', async () => {
+    repositoryMocks.findProvider.mockResolvedValue({
+      model: 'previous-groq-model',
+      name: 'groq',
+    });
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        choices: [{ message: { content: 'Respuesta' } }],
+        model: 'previous-groq-model',
+        usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
+      }),
+    );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await handleRequest(
+      new Request('https://api.example.com/', {
+        body: JSON.stringify(conversationRequest),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      }),
+      { ...env, GROQ_MODEL: 'new-groq-model' },
+    );
+
+    expect(response.status).toBe(200);
+    expect(
+      JSON.parse(fetchMock.mock.calls[0][1]?.body as string),
+    ).toMatchObject({
+      model: 'previous-groq-model',
+    });
+  });
+
+  it('rejects provider changes even on a completed request replay', async () => {
+    repositoryMocks.findProvider.mockResolvedValue({
+      model: 'test-model',
+      name: 'groq',
+    });
+    repositoryMocks.findRequest.mockResolvedValue({
+      response: conversationResponse,
+      status: 'completed',
+    });
+
+    const response = await handleRequest(
+      new Request('https://api.example.com/', {
+        body: JSON.stringify({
+          ...conversationRequest,
+          provider: { model: 'other-model', name: 'groq' },
+        }),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'conversation_provider_conflict' },
+    });
+    expect(repositoryMocks.startRequest).not.toHaveBeenCalled();
     expect(providerUsageFetch).not.toHaveBeenCalled();
   });
 
@@ -845,7 +937,10 @@ describe('handleRequest', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const request = new Request('https://api.example.com/', {
-      body: JSON.stringify(conversationRequest),
+      body: JSON.stringify({
+        ...conversationRequest,
+        provider: { model: openAIEnv.OPENAI_MODEL, name: 'openai' },
+      }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     });
@@ -872,7 +967,7 @@ describe('handleRequest', () => {
     });
   });
 
-  it('applies the Anthropic allowance and records its reported model and token usage', async () => {
+  it('applies the Anthropic allowance and records its selected model and token usage', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         content: [{ type: 'text', text: 'Respuesta generada por Claude' }],
@@ -885,7 +980,10 @@ describe('handleRequest', () => {
 
     const response = await handleRequest(
       new Request('https://api.example.com/', {
-        body: JSON.stringify(conversationRequest),
+        body: JSON.stringify({
+          ...conversationRequest,
+          provider: { model: 'claude-test-model', name: 'anthropic' },
+        }),
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
       }),
@@ -900,7 +998,7 @@ describe('handleRequest', () => {
 
     const metadata = {
       instructionVersion: FISICAMENTE_INSTRUCTIONS.version,
-      provider: { model: 'claude-resolved-model', name: 'anthropic' },
+      provider: { model: 'claude-test-model', name: 'anthropic' },
       tokenUsage: { input: 12, output: 7, total: 19 },
     };
 

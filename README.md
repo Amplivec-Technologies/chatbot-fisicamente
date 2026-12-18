@@ -34,7 +34,7 @@ npm run db:migrate:local --workspace @fisicamente/backend
 ```
 
 Si ya clonaste el repositorio, ejecutá `git submodule update --init --recursive` desde la raíz.
-En `apps/backend/.dev.vars`, configurá la clave real del proveedor seleccionado en `AI_PROVIDER`.
+En `apps/backend/.dev.vars`, configurá las claves de los proveedores que quieras usar en el chat.
 `ALLOWED_ORIGIN` debe coincidir con el origen del frontend y `VITE_API_URL` debe apuntar a la API.
 Las claves van únicamente en el backend.
 
@@ -62,11 +62,11 @@ No configures un despliegue automático paralelo desde el panel de Cloudflare.
 - **Cloudflare:** verificá que el `database_id` de [`apps/backend/wrangler.jsonc`](apps/backend/wrangler.jsonc) corresponda a la base D1 de producción.
   Configurá `ALLOWED_ORIGIN` con los orígenes HTTPS permitidos del frontend,
   separados por comas y sin `*`.
-  Configurá el proveedor y cargá su clave como secreto del Worker:
-  `GROQ_API_KEY`, `OPENAI_API_KEY` o `ANTHROPIC_API_KEY`.
+  Para habilitar los tres proveedores, verificá sus modelos y parámetros de generación y los secretos del Worker: `GROQ_API_KEY`, `OPENAI_API_KEY` y `ANTHROPIC_API_KEY`.
   Para el acceso interno, cargá `INTERNAL_API_TOKEN` y `EXPORT_PSEUDONYM_KEY`
   como secretos del Worker, con valores aleatorios distintos de al menos 32 caracteres.
-- **Validación:** comprobá que `GET /health` responda `200` y probá una conversación de varios turnos desde el frontend publicado, con datos ficticios.
+- **Validación:**
+  comprobá que `GET /health` responda `200` y probá una conversación independiente de varios turnos por proveedor, con datos ficticios.
 - **Recuperación:** mantené las migraciones compatibles con la versión anterior y verificá un respaldo de D1 antes de una migración de riesgo.
   Si falla una publicación, restaurá la última versión aprobada del componente
   afectado desde Cloudflare Deployments.

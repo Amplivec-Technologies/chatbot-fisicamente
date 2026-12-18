@@ -9,6 +9,7 @@ import {
   type ConversationRequest,
   type ConversationResponse,
   type KnowledgeResource,
+  type ProviderMetadata,
   type SystemInstructions,
 } from './contracts';
 import type {
@@ -21,18 +22,30 @@ import type {
 } from './ports';
 import { AIProviderError } from './provider-error';
 
-export interface ConversationServiceDependencies {
+type ConversationServiceDependencies = {
   instructions: SystemInstructions;
   knowledgeSources?: readonly KnowledgeSource[];
-  provider: AIProvider;
   repository?: ConversationRepository;
+} & (
+  | { provider: AIProvider; routing?: never }
+  | {
+      provider?: never;
+      repository: ConversationRepository;
+      routing: ProviderRouting;
+    }
+);
+
+interface ProviderRouting {
+  select(requested: ProviderMetadata | undefined): ProviderMetadata;
+  create(selection: ProviderMetadata): AIProvider;
 }
 
 export class ConversationService {
   readonly #instructions: SystemInstructions;
   readonly #knowledgeSources: readonly KnowledgeSource[];
-  readonly #provider: AIProvider;
+  readonly #provider?: AIProvider;
   readonly #repository?: ConversationRepository;
+  readonly #routing?: ProviderRouting;
 
   constructor(dependencies: ConversationServiceDependencies) {
     assertText(dependencies.instructions.content, 'instructions.content');
@@ -42,6 +55,7 @@ export class ConversationService {
     this.#knowledgeSources = dependencies.knowledgeSources ?? [];
     this.#provider = dependencies.provider;
     this.#repository = dependencies.repository;
+    this.#routing = dependencies.routing;
   }
 
   async process(request: ConversationRequest): Promise<ConversationResponse> {
@@ -53,6 +67,8 @@ export class ConversationService {
         : await this.#executePersistence('find_request', () =>
             this.#repository!.findRequest(request),
           );
+
+    const storedProvider = await this.#getProvider(request);
 
     if (recorded?.status === 'completed') {
       return recorded.response;
@@ -66,6 +82,8 @@ export class ConversationService {
       throw new ConversationRequestConflictError(recorded.status);
     }
 
+    const selection = storedProvider ?? this.#routing?.select(request.provider);
+
     let requestStarted = false;
 
     if (this.#repository !== undefined) {
@@ -75,6 +93,7 @@ export class ConversationService {
           instructionVersion: this.#instructions.version,
           message: request.message,
           messages: request.context?.messages ?? [],
+          ...(selection === undefined ? {} : { provider: selection }),
           requestId: request.requestId,
           sessionId: request.sessionId,
         }),
@@ -84,6 +103,8 @@ export class ConversationService {
         const concurrent = await this.#executePersistence('find_request', () =>
           this.#repository!.findRequest(request),
         );
+
+        await this.#getProvider(request);
 
         if (concurrent?.status === 'completed') {
           return concurrent.response;
@@ -96,6 +117,7 @@ export class ConversationService {
     }
 
     try {
+      const provider = this.#routing?.create(selection!) ?? this.#provider!;
       const messages = await this.#getMessages(request);
       const userMessage: ConversationMessage = {
         content: request.message,
@@ -105,7 +127,7 @@ export class ConversationService {
       const generationMessages = limitMessages(conversationMessages);
       const knowledge = await this.#getKnowledge(request, generationMessages);
 
-      const generation = await this.#provider.generate({
+      const generation = await provider.generate({
         conversationId: request.conversationId,
         instructions: this.#instructions,
         knowledge,
@@ -123,7 +145,7 @@ export class ConversationService {
       };
       const metadata = {
         instructionVersion: this.#instructions.version,
-        provider: generation.provider,
+        provider: selection ?? generation.provider,
         tokenUsage: generation.tokenUsage,
       };
       const conversation: Conversation = {
@@ -160,6 +182,29 @@ export class ConversationService {
 
       throw error;
     }
+  }
+
+  async #getProvider(
+    request: ConversationRequest,
+  ): Promise<ProviderMetadata | null> {
+    if (this.#routing === undefined) {
+      return null;
+    }
+
+    const stored = await this.#executePersistence('find_provider', () =>
+      this.#repository!.findProvider(request.conversationId, request.sessionId),
+    );
+
+    if (
+      stored !== null &&
+      request.provider !== undefined &&
+      (stored.name !== request.provider.name ||
+        stored.model !== request.provider.model)
+    ) {
+      throw new ConversationProviderConflictError();
+    }
+
+    return stored;
   }
 
   async #getMessages(
@@ -258,6 +303,13 @@ export class ConversationRequestConflictError extends Error {
     super(`The conversation request is already ${status}`);
     this.name = 'ConversationRequestConflictError';
     this.status = status;
+  }
+}
+
+export class ConversationProviderConflictError extends Error {
+  constructor() {
+    super('The conversation provider and model cannot be changed');
+    this.name = 'ConversationProviderConflictError';
   }
 }
 

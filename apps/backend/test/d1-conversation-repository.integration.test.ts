@@ -2,12 +2,14 @@ import { fileURLToPath } from 'node:url';
 
 import { Miniflare } from 'miniflare';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { unstable_splitSqlQuery } from 'wrangler';
 
 import initialMigration from '../migrations/0001_initial.sql?raw';
 import requestIntegrityMigration from '../migrations/0002_request_integrity.sql?raw';
 import recordingMigration from '../migrations/0003_conversation_recording.sql?raw';
 import archiveMigration from '../migrations/0004_archive_queries.sql?raw';
 import sessionArchiveMigration from '../migrations/0005_session_archive_queries.sql?raw';
+import providerMigration from '../migrations/0006_conversation_provider.sql?raw';
 import {
   ConversationService,
   type AIProvider,
@@ -27,7 +29,10 @@ describe('D1ConversationRepository', () => {
         {
           config: {
             compatibilityDate: '2026-12-11',
-            env: { DB: { name: 'test-database', type: 'd1' } },
+            env: {
+              DB: { name: 'test-database', type: 'd1' },
+              LEGACY_DB: { name: 'legacy-test-database', type: 'd1' },
+            },
             manifest: {
               mainModule: 'index.js',
               modules: {
@@ -45,13 +50,86 @@ describe('D1ConversationRepository', () => {
       ],
     });
     database = (await miniflare.getD1Database('DB')) as unknown as D1Database;
-    await applyMigrations();
+    await applyMigrations(database, true);
     now = new Date('2026-12-16T12:00:00.000Z');
     repository = new D1ConversationRepository(database, () => now);
   });
 
   afterEach(async () => {
     await miniflare?.dispose();
+  });
+
+  it('clears existing test conversations and related records during migration', async () => {
+    const legacy = (await miniflare.getD1Database(
+      'LEGACY_DB',
+    )) as unknown as D1Database;
+    await applyMigrations(legacy, false);
+
+    const seed = `
+      INSERT INTO sessions VALUES ('session', '2026-12-16', '2026-12-16');
+      INSERT INTO conversations VALUES ('chat', 'session', null, '2026-12-16', '2026-12-16');
+      INSERT INTO requests (
+        id, conversation_id, session_id, instruction_version, provider_name, provider_model,
+        input_tokens, output_tokens, total_tokens, recorded_at
+      ) VALUES ('request', 'chat', 'session', 'v1', 'groq', 'model', 4, 3, 7, '2026-12-16');
+      UPDATE conversations SET last_request_id = 'request' WHERE id = 'chat';
+      INSERT INTO messages (conversation_id, request_id, sequence, role, content, recorded_at)
+      VALUES ('chat', 'request', 0, 'user', 'Pregunta de prueba', '2026-12-16');
+      INSERT INTO request_knowledge_resources VALUES ('request', 0, 'resource', null);
+    `;
+
+    await legacy.batch(
+      unstable_splitSqlQuery(seed).map((statement) =>
+        legacy.prepare(statement),
+      ),
+    );
+    await legacy.batch(
+      unstable_splitSqlQuery(providerMigration).map((statement) =>
+        legacy.prepare(statement),
+      ),
+    );
+
+    for (const table of [
+      'conversations',
+      'requests',
+      'messages',
+      'request_knowledge_resources',
+    ]) {
+      await expect(
+        legacy.prepare(`SELECT count(*) AS count FROM ${table}`).first(),
+      ).resolves.toEqual({ count: 0 });
+    }
+  });
+
+  it('reserves only one selection when two first requests compete', async () => {
+    const first = createStart();
+    const competing = {
+      ...first,
+      provider: { model: 'openai-model', name: 'openai' },
+      requestId: 'request-2',
+    };
+    const results = await Promise.all([
+      repository.startRequest(first),
+      repository.startRequest(competing),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const winner = results[0] ? first : competing;
+    const loser = results[0] ? competing : first;
+
+    await expect(
+      repository.findProvider(first.conversationId, first.sessionId),
+    ).resolves.toEqual(winner.provider);
+
+    await repository.failRequest({
+      code: 'network',
+      requestId: winner.requestId,
+      retryable: true,
+      source: winner.provider.name,
+    });
+
+    await expect(repository.startRequest(loser)).resolves.toBe(false);
+    await expect(repository.startRequest(winner)).resolves.toBe(true);
   });
 
   it('records the request lifecycle, metadata, and knowledge resources', async () => {
@@ -323,8 +401,11 @@ function createProvider(content: string) {
 function createService(provider: AIProvider): ConversationService {
   return new ConversationService({
     instructions: { content: 'Test instructions', version: 'v1' },
-    provider,
     repository,
+    routing: {
+      create: () => provider,
+      select: () => ({ model: 'test-model', name: 'test-provider' }),
+    },
   });
 }
 
@@ -334,6 +415,7 @@ function createStart() {
     instructionVersion: 'v1',
     message: 'Question',
     messages: [],
+    provider: { model: 'llama-3.3-70b-versatile', name: 'groq' },
     requestId: 'request-1',
     sessionId: 'pseudonymous-session-1',
   };
@@ -368,20 +450,21 @@ function createResponse() {
   };
 }
 
-async function applyMigrations(): Promise<void> {
-  await database.batch(
-    [
-      initialMigration,
-      requestIntegrityMigration,
-      recordingMigration,
-      archiveMigration,
-      sessionArchiveMigration,
-    ]
-      .join('\n')
-      .split(';')
-      .map((statement) => statement.trim())
-      .filter((statement) => statement.length > 0)
-      .map((statement) => database.prepare(statement)),
+async function applyMigrations(
+  target: D1Database,
+  includeProvider: boolean,
+): Promise<void> {
+  await target.batch(
+    unstable_splitSqlQuery(
+      [
+        initialMigration,
+        requestIntegrityMigration,
+        recordingMigration,
+        archiveMigration,
+        sessionArchiveMigration,
+        ...(includeProvider ? [providerMigration] : []),
+      ].join('\n'),
+    ).map((statement) => target.prepare(statement)),
   );
 }
 

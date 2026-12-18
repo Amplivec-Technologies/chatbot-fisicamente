@@ -8,6 +8,8 @@ import requestIntegrityMigration from '../migrations/0002_request_integrity.sql?
 import recordingMigration from '../migrations/0003_conversation_recording.sql?raw';
 import archiveMigration from '../migrations/0004_archive_queries.sql?raw';
 import sessionArchiveMigration from '../migrations/0005_session_archive_queries.sql?raw';
+import providerMigration from '../migrations/0006_conversation_provider.sql?raw';
+import { unstable_splitSqlQuery } from 'wrangler';
 import type { Conversation } from '../src/conversation';
 import {
   D1ConversationArchive,
@@ -100,7 +102,7 @@ describe('D1ConversationArchive', () => {
     });
   });
 
-  it('reports metadata from the latest request that matches the filters', async () => {
+  it('reports the conversation provider and the latest matching request metadata', async () => {
     await recordConversation({
       conversationId: 'conversation-mixed',
       instructionVersion: 'v1',
@@ -113,9 +115,9 @@ describe('D1ConversationArchive', () => {
     await recordConversation({
       conversationId: 'conversation-mixed',
       instructionVersion: 'v2',
-      model: 'model-b',
-      provider: 'openai',
-      requestId: 'request-openai',
+      model: 'model-a',
+      provider: 'groq',
+      requestId: 'request-groq-2',
       sessionId: 'session-a',
     });
 
@@ -124,7 +126,7 @@ describe('D1ConversationArchive', () => {
     expect(result.conversations).toEqual([
       expect.objectContaining({
         conversationId: 'conversation-mixed',
-        instructionVersion: 'v1',
+        instructionVersion: 'v2',
         messageCount: 4,
         model: 'model-a',
         provider: 'groq',
@@ -157,8 +159,8 @@ describe('D1ConversationArchive', () => {
     await recordConversation({
       conversationId: 'conversation-a',
       instructionVersion: 'v2',
-      model: 'model-b',
-      provider: 'openai',
+      model: 'model-a',
+      provider: 'groq',
       requestId: 'request-a-2',
       sessionId: 'session-a',
     });
@@ -208,6 +210,7 @@ describe('D1ConversationArchive', () => {
           sequence: 1,
         },
       ],
+      provider: { model: 'model-a', name: 'groq' },
       requests: [
         {
           error: null,
@@ -249,6 +252,7 @@ async function recordConversation(options: RecordOptions): Promise<void> {
     instructionVersion: options.instructionVersion,
     message: `Question ${options.requestId}`,
     messages: existing?.messages ?? [],
+    provider: { model: options.model, name: options.provider },
     requestId: options.requestId,
     sessionId: options.sessionId,
   });
@@ -279,17 +283,15 @@ async function recordConversation(options: RecordOptions): Promise<void> {
 
 async function applyMigrations(): Promise<void> {
   await database.batch(
-    [
-      initialMigration,
-      requestIntegrityMigration,
-      recordingMigration,
-      archiveMigration,
-      sessionArchiveMigration,
-    ]
-      .join('\n')
-      .split(';')
-      .map((statement) => statement.trim())
-      .filter((statement) => statement.length > 0)
-      .map((statement) => database.prepare(statement)),
+    unstable_splitSqlQuery(
+      [
+        initialMigration,
+        requestIntegrityMigration,
+        recordingMigration,
+        archiveMigration,
+        sessionArchiveMigration,
+        providerMigration,
+      ].join('\n'),
+    ).map((statement) => database.prepare(statement)),
   );
 }

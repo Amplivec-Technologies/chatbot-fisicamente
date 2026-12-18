@@ -21,6 +21,7 @@ export interface ConversationRequest {
   context?: ConversationContext;
   conversationId: string;
   message: string;
+  provider?: ProviderMetadata;
   requestId: string;
   sessionId: string;
 }

@@ -1,6 +1,7 @@
 import {
   AIProviderError,
   ConversationPersistenceError,
+  ConversationProviderConflictError,
   ConversationRequestConflictError,
   ConversationService,
   MAX_CONTEXT_INPUT_MESSAGES,
@@ -9,9 +10,12 @@ import {
   type AIProvider,
   type ConversationRequest,
   type ConversationResponse,
+  type ProviderMetadata,
 } from './conversation';
 import {
   createAIProvider,
+  DEFAULT_PROVIDER,
+  listProviders,
   type ProviderEnvironment,
 } from './providers/provider-selector';
 import { FISICAMENTE_INSTRUCTIONS } from './configuration/fisicamente';
@@ -122,6 +126,23 @@ export async function handleRequest(
       'security_configuration_invalid',
       'Request cannot be processed securely',
       503,
+      responseHeaders,
+    );
+  }
+
+  if (url.pathname === '/providers' && request.method === 'GET') {
+    if (!isOriginAllowed(request, env)) {
+      return createErrorResponse(
+        'origin_forbidden',
+        'Origin Not Allowed',
+        403,
+        responseHeaders,
+      );
+    }
+
+    return createJsonResponse(
+      { defaultProvider: DEFAULT_PROVIDER, providers: listProviders(env) },
+      200,
       responseHeaders,
     );
   }
@@ -252,18 +273,7 @@ export async function handleRequest(
     );
   }
 
-  let conversationProcessor: ConversationProcessor;
-
-  try {
-    conversationProcessor = processor ?? createConversationProcessor(env);
-  } catch {
-    return createErrorResponse(
-      'service_configuration_invalid',
-      'The service is not configured correctly',
-      503,
-      responseHeaders,
-    );
-  }
+  const conversationProcessor = processor ?? createConversationProcessor(env);
 
   try {
     const response = await conversationProcessor.process(body);
@@ -299,6 +309,24 @@ export async function handleRequest(
         503,
         responseHeaders,
         true,
+      );
+    }
+
+    if (error instanceof ConversationProviderConflictError) {
+      return createErrorResponse(
+        'conversation_provider_conflict',
+        error.message,
+        409,
+        responseHeaders,
+      );
+    }
+
+    if (error instanceof ProviderSelectionError) {
+      return createErrorResponse(
+        'provider_selection_unavailable',
+        error.message,
+        422,
+        responseHeaders,
       );
     }
 
@@ -483,13 +511,63 @@ function createProviderErrorResponse(
   }
 }
 
-function createConversationProcessor(env: Env): ConversationProcessor {
-  const provider = createAIProvider(env);
+class ProviderSelectionError extends Error {
+  constructor() {
+    super(
+      'The selected provider and model are not available for new conversations',
+    );
+    this.name = 'ProviderSelectionError';
+  }
+}
 
+function createConversationProcessor(env: Env): ConversationProcessor {
   return new ConversationService({
     instructions: FISICAMENTE_INSTRUCTIONS,
-    provider: createRateLimitedProvider(provider, env),
     repository: new D1ConversationRepository(env.DB),
+    routing: {
+      select(requested) {
+        const name = requested?.name ?? DEFAULT_PROVIDER;
+        const configured = listProviders(env).find(
+          (provider) => provider.name === name,
+        );
+        const model = configured?.model;
+
+        if (
+          model == null ||
+          (requested !== undefined && requested.model !== model)
+        ) {
+          throw new ProviderSelectionError();
+        }
+
+        const selected = { model, name };
+
+        try {
+          createAIProvider(env, fetch, selected);
+        } catch {
+          throw new ProviderSelectionError();
+        }
+
+        return selected;
+      },
+      create(selection) {
+        let provider: AIProvider;
+
+        try {
+          provider = createAIProvider(env, fetch, selection);
+        } catch {
+          throw new AIProviderError(
+            'unavailable',
+            'The selected provider is not configured',
+            {
+              provider: selection.name,
+              retryable: true,
+            },
+          );
+        }
+
+        return createRateLimitedProvider(provider, env, selection.name);
+      },
+    },
   });
 }
 
@@ -510,7 +588,11 @@ class ProviderUsageControlError extends AIProviderError {
   }
 }
 
-function createRateLimitedProvider(provider: AIProvider, env: Env): AIProvider {
+function createRateLimitedProvider(
+  provider: AIProvider,
+  env: Env,
+  name: string,
+): AIProvider {
   return {
     async generate(request) {
       let success: boolean;
@@ -518,7 +600,7 @@ function createRateLimitedProvider(provider: AIProvider, env: Env): AIProvider {
       try {
         success = await consumeProviderAllowance(
           env.PROVIDER_USAGE_LIMITER,
-          env.AI_PROVIDER,
+          name,
         );
       } catch {
         throw new ProviderUsageControlError('unavailable');
@@ -545,6 +627,7 @@ function isConversationRequest(value: unknown): value is ConversationRequest {
       'context',
       'conversationId',
       'message',
+      'provider',
       'requestId',
       'sessionId',
     ]) &&
@@ -556,12 +639,29 @@ function isConversationRequest(value: unknown): value is ConversationRequest {
     request.requestId.length <= MAX_IDENTIFIER_LENGTH &&
     isNonEmptyString(request.sessionId) &&
     request.sessionId.length <= MAX_IDENTIFIER_LENGTH &&
+    (request.provider === undefined || isProviderSelection(request.provider)) &&
     (request.context === undefined ||
       isConversationContext(
         request.context,
         request.conversationId,
         request.sessionId,
       ))
+  );
+}
+
+function isProviderSelection(value: unknown): value is ProviderMetadata {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const provider = value as Partial<ProviderMetadata>;
+
+  return (
+    hasOnlyKeys(value, ['name', 'model']) &&
+    isNonEmptyString(provider.name) &&
+    provider.name.length <= MAX_IDENTIFIER_LENGTH &&
+    isNonEmptyString(provider.model) &&
+    provider.model.length <= MAX_IDENTIFIER_LENGTH
   );
 }
 

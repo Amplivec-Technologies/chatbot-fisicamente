@@ -6,6 +6,7 @@ import type {
   ConversationRequestStart,
   ConversationResponse,
   KnowledgeResource,
+  ProviderMetadata,
   RecordedConversationRequest,
 } from '../conversation';
 
@@ -52,8 +53,8 @@ export class D1ConversationRepository implements ConversationRepository {
           conversations.session_id,
           conversations.last_request_id,
           requests.instruction_version,
-          requests.provider_name,
-          requests.provider_model,
+          conversations.provider_name,
+          conversations.provider_model,
           requests.input_tokens,
           requests.output_tokens,
           requests.total_tokens,
@@ -91,6 +92,20 @@ export class D1ConversationRepository implements ConversationRepository {
     return toConversation(conversation);
   }
 
+  async findProvider(
+    conversationId: string,
+    sessionId: string,
+  ): Promise<ProviderMetadata | null> {
+    return this.#database
+      .prepare(
+        `SELECT provider_name AS name, provider_model AS model
+        FROM conversations
+        WHERE id = ? AND session_id = ? AND provider_name IS NOT NULL`,
+      )
+      .bind(conversationId, sessionId)
+      .first<ProviderMetadata>();
+  }
+
   async findRequest(
     lookup: Pick<
       ConversationRequestStart,
@@ -105,8 +120,8 @@ export class D1ConversationRepository implements ConversationRepository {
           requests.conversation_id,
           requests.session_id,
           requests.instruction_version,
-          requests.provider_name,
-          requests.provider_model,
+          conversations.provider_name,
+          conversations.provider_model,
           requests.input_tokens,
           requests.output_tokens,
           requests.total_tokens,
@@ -114,6 +129,7 @@ export class D1ConversationRepository implements ConversationRepository {
           requests.error_retryable,
           messages.content AS assistant_content
         FROM requests
+        INNER JOIN conversations ON conversations.id = requests.conversation_id
         LEFT JOIN messages
           ON messages.request_id = requests.id AND messages.role = 'assistant'
         INNER JOIN messages AS user_message
@@ -178,9 +194,10 @@ export class D1ConversationRepository implements ConversationRepository {
           error_source = 'conversation', error_retryable = 1,
           finished_at = ?
         WHERE
-          conversation_id = ? AND status = 'processing' AND recorded_at <= ?`,
+          conversation_id = ? AND session_id = ?
+          AND status = 'processing' AND recorded_at <= ?`,
       )
-      .bind(recordedAt, request.conversationId, staleBefore)
+      .bind(recordedAt, request.conversationId, request.sessionId, staleBefore)
       .run();
 
     let results: D1Result[];
@@ -197,16 +214,25 @@ export class D1ConversationRepository implements ConversationRepository {
         this.#database
           .prepare(
             `INSERT INTO conversations (
-            id, session_id, last_request_id, created_at, updated_at
-          ) VALUES (?, ?, NULL, ?, ?)
-          ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at
-          WHERE conversations.session_id = excluded.session_id`,
+            id, session_id, last_request_id, created_at, updated_at,
+            provider_name, provider_model
+          ) VALUES (?, ?, NULL, ?, ?, ?, ?)
+          ON CONFLICT (id) DO UPDATE SET
+            provider_name = excluded.provider_name, provider_model = excluded.provider_model
+          WHERE conversations.session_id = excluded.session_id
+            AND conversations.provider_name IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM requests
+              WHERE conversation_id = excluded.id AND status = 'processing'
+            )`,
           )
           .bind(
             request.conversationId,
             request.sessionId,
             recordedAt,
             recordedAt,
+            request.provider?.name ?? null,
+            request.provider?.model ?? null,
           ),
         this.#database
           .prepare(
@@ -216,7 +242,11 @@ export class D1ConversationRepository implements ConversationRepository {
               total_tokens, recorded_at, status
             )
             SELECT ?, ?, ?, ?, '', '', 0, 0, 0, ?, 'processing'
-            WHERE NOT EXISTS (
+            WHERE EXISTS (
+              SELECT 1 FROM conversations
+              WHERE id = ? AND session_id = ?
+                AND (? IS NULL OR (provider_name = ? AND provider_model = ?))
+            ) AND NOT EXISTS (
               SELECT 1 FROM requests
               WHERE conversation_id = ? AND status = 'processing'
             )
@@ -241,6 +271,11 @@ export class D1ConversationRepository implements ConversationRepository {
             request.sessionId,
             request.instructionVersion,
             recordedAt,
+            request.conversationId,
+            request.sessionId,
+            request.provider?.name ?? null,
+            request.provider?.name ?? null,
+            request.provider?.model ?? null,
             request.conversationId,
             request.message,
           ),
@@ -312,11 +347,11 @@ export class D1ConversationRepository implements ConversationRepository {
       this.#database
         .prepare(
           `DELETE FROM conversations
-          WHERE id = ? AND last_request_id IS NULL AND NOT EXISTS (
+          WHERE id = ? AND session_id = ? AND last_request_id IS NULL AND NOT EXISTS (
             SELECT 1 FROM requests WHERE conversation_id = conversations.id
           )`,
         )
-        .bind(request.conversationId),
+        .bind(request.conversationId, request.sessionId),
       this.#database
         .prepare(
           `DELETE FROM sessions
@@ -343,7 +378,7 @@ export class D1ConversationRepository implements ConversationRepository {
       this.#database
         .prepare(
           `UPDATE requests SET
-            provider_name = ?, provider_model = ?, input_tokens = ?,
+            input_tokens = ?,
             output_tokens = ?, total_tokens = ?, status = 'completed',
             error_code = NULL, error_source = NULL, error_retryable = NULL,
             finished_at = ?
@@ -352,8 +387,6 @@ export class D1ConversationRepository implements ConversationRepository {
             instruction_version = ? AND status = 'processing'`,
         )
         .bind(
-          metadata.provider.name,
-          metadata.provider.model,
           metadata.tokenUsage.input,
           metadata.tokenUsage.output,
           metadata.tokenUsage.total,

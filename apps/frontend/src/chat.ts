@@ -2,9 +2,16 @@ import {
   ConversationApiError,
   createConversationClient,
   type ConversationClient,
+  type ProviderCatalog,
+  type ProviderSelection,
 } from './conversation-api';
 
 const MAX_TEXTAREA_HEIGHT = 144;
+const PROVIDER_LABELS = [
+  ['groq', 'Groq'],
+  ['openai', 'OpenAI'],
+  ['anthropic', 'Anthropic'],
+] as const;
 
 interface ChatElements {
   conversation: HTMLElement;
@@ -13,6 +20,8 @@ interface ChatElements {
   messageList: HTMLElement;
   newConversation: HTMLButtonElement;
   processing: HTMLElement;
+  provider: HTMLSelectElement;
+  providerStatus: HTMLElement;
   starters: HTMLElement;
   characterCount: HTMLElement;
   error: HTMLElement;
@@ -89,6 +98,8 @@ export function initializeChat(
     messageList: getRequiredElement(root, '#message-list'),
     newConversation: getRequiredElement(root, '#new-conversation'),
     processing: getRequiredElement(root, '#message-processing'),
+    provider: getRequiredElement(root, '#conversation-provider'),
+    providerStatus: getRequiredElement(root, '#provider-status'),
     starters: getRequiredElement(root, '#conversation-starters'),
     characterCount: getRequiredElement(root, '#character-count'),
     error: getRequiredElement(root, '#message-error'),
@@ -96,6 +107,70 @@ export function initializeChat(
     submit: getRequiredElement(root, '#message-form button[type="submit"]'),
   };
   let failedMessageText: string | null = client.getPendingMessage();
+  let catalog: ProviderCatalog | undefined;
+  let catalogFailed = false;
+  let selectedName = 'groq';
+  let submittedSelection: ProviderSelection | undefined;
+  let locked = client.isProviderLocked();
+
+  const renderProvider = (): void => {
+    const pinned = client.getProvider() ?? submittedSelection;
+    elements.provider.replaceChildren();
+
+    if (locked && pinned === undefined) {
+      const placeholder = root.createElement('option');
+      placeholder.value = '';
+      placeholder.disabled = true;
+      placeholder.textContent = 'Modelo asignado a esta conversación';
+      elements.provider.append(placeholder);
+    }
+
+    for (const [name, label] of PROVIDER_LABELS) {
+      const model =
+        pinned?.name === name
+          ? pinned.model
+          : catalog?.providers.find((provider) => provider.name === name)
+              ?.model;
+      const option = root.createElement('option');
+      option.value = name;
+      option.textContent = model ? `${label} · ${model}` : label;
+      elements.provider.append(option);
+    }
+
+    elements.provider.value = locked ? (pinned?.name ?? '') : selectedName;
+    elements.provider.disabled = locked;
+
+    if (locked) {
+      elements.providerStatus.textContent =
+        'El proveedor y el modelo no se pueden cambiar en el chat.';
+    } else if (catalogFailed) {
+      elements.providerStatus.textContent =
+        'No se pudo cargar la lista de modelos.';
+    } else {
+      elements.providerStatus.textContent =
+        'Podés elegir antes de enviar el primer mensaje.';
+    }
+  };
+
+  const loadProviders = async (): Promise<void> => {
+    try {
+      catalog = await client.getProviders();
+      catalogFailed = false;
+    } catch {
+      catalogFailed = true;
+    }
+
+    renderProvider();
+  };
+
+  elements.provider.addEventListener('change', () => {
+    if (!locked) {
+      selectedName = elements.provider.value;
+    }
+  });
+
+  renderProvider();
+  void loadProviders();
 
   if (failedMessageText !== null) {
     elements.input.value = failedMessageText;
@@ -123,14 +198,14 @@ export function initializeChat(
     elements.starters.hidden = true;
   }
 
-  const submitMessage = async (): Promise<void> => {
-    const messageText = elements.input.value.trim();
+  const submitMessage = async (retry = false): Promise<void> => {
+    const messageText = retry ? failedMessageText : elements.input.value.trim();
 
-    if (messageText.length === 0 || elements.submit.disabled) {
-      if (elements.submit.disabled) {
-        return;
-      }
+    if (messageText === null || elements.submit.disabled) {
+      return;
+    }
 
+    if (messageText.length === 0) {
       elements.error.textContent = 'Escribí un mensaje antes de enviarlo.';
       elements.input.setAttribute('aria-invalid', 'true');
       elements.input.focus();
@@ -138,9 +213,34 @@ export function initializeChat(
       return;
     }
 
+    const model = catalog?.providers.find(
+      ({ name }) => name === selectedName,
+    )?.model;
+    const selection =
+      !locked && model ? { model, name: selectedName } : undefined;
+
+    if (
+      !locked &&
+      selection === undefined &&
+      (catalog !== undefined || selectedName !== 'groq')
+    ) {
+      elements.error.textContent =
+        'No se pudo determinar el modelo. Podés elegir otro proveedor.';
+      elements.provider.focus();
+
+      return;
+    }
+
     elements.error.textContent = '';
     elements.input.removeAttribute('aria-invalid');
-    const retryingPendingRequest = failedMessageText === messageText;
+    const retryingPendingRequest = retry || failedMessageText === messageText;
+
+    if (!locked) {
+      submittedSelection = selection;
+    }
+
+    locked = true;
+    renderProvider();
     const userMessage = createMessage(root, messageText, 'user');
     elements.starters.hidden = true;
     elements.messageList.append(userMessage);
@@ -157,7 +257,9 @@ export function initializeChat(
     try {
       const response = retryingPendingRequest
         ? await client.retryLastMessage()
-        : await client.sendMessage(messageText);
+        : selection === undefined
+          ? await client.sendMessage(messageText)
+          : await client.sendMessage(messageText, selection);
       elements.messageList.append(
         createMessage(root, response.content, response.role),
       );
@@ -175,54 +277,18 @@ export function initializeChat(
         'No pudimos enviar tu mensaje. Intentá nuevamente.';
       failedMessageText = apiError?.retryable ? messageText : null;
       elements.retry.hidden = failedMessageText === null;
+
+      if (
+        apiError?.code === 'provider_selection_unavailable' &&
+        !client.isProviderLocked()
+      ) {
+        locked = false;
+        submittedSelection = undefined;
+        elements.starters.hidden = false;
+        void loadProviders();
+      }
     } finally {
-      elements.processing.hidden = true;
-      elements.input.disabled = false;
-      elements.newConversation.disabled = false;
-      elements.submit.disabled = false;
-      elements.input.focus();
-    }
-  };
-
-  const retryMessage = async (): Promise<void> => {
-    if (failedMessageText === null || elements.submit.disabled) {
-      return;
-    }
-
-    const messageText = failedMessageText;
-    const userMessage = createMessage(root, messageText, 'user');
-    elements.messageList.append(userMessage);
-    elements.input.value = '';
-    elements.characterCount.textContent = '0';
-    elements.error.textContent = '';
-    elements.input.disabled = true;
-    elements.newConversation.disabled = true;
-    elements.submit.disabled = true;
-    elements.retry.hidden = true;
-    elements.processing.hidden = false;
-    resizeInput(elements.input);
-    scrollToLatest(elements.conversation);
-
-    try {
-      const response = await client.retryLastMessage();
-      elements.messageList.append(
-        createMessage(root, response.content, response.role),
-      );
-      failedMessageText = null;
-      scrollToLatest(elements.conversation);
-    } catch (error) {
-      userMessage.remove();
-      elements.input.value = messageText;
-      elements.characterCount.textContent = messageText.length.toString();
-      resizeInput(elements.input);
-      const apiError =
-        error instanceof ConversationApiError ? error : undefined;
-      elements.error.textContent =
-        apiError?.message ??
-        'No pudimos enviar tu mensaje. Intentá nuevamente.';
-      failedMessageText = apiError?.retryable ? messageText : null;
-      elements.retry.hidden = failedMessageText === null;
-    } finally {
+      renderProvider();
       elements.processing.hidden = true;
       elements.input.disabled = false;
       elements.newConversation.disabled = false;
@@ -262,7 +328,7 @@ export function initializeChat(
   });
 
   elements.retry.addEventListener('click', () => {
-    void retryMessage();
+    void submitMessage(true);
   });
 
   elements.input.addEventListener('keydown', (event) => {
@@ -276,6 +342,14 @@ export function initializeChat(
 
   elements.newConversation.addEventListener('click', () => {
     client.startNewConversation();
+    locked = false;
+    selectedName = catalog?.defaultProvider ?? 'groq';
+    submittedSelection = undefined;
+    renderProvider();
+
+    if (catalogFailed) {
+      void loadProviders();
+    }
 
     for (const message of elements.messageList.querySelectorAll(
       '[data-role]',
