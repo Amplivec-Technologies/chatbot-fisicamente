@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import rubricV1 from '../src/configuration/evaluations/fisicamente-pedagogical-evaluation-es-v1.md';
 import rubricV2 from '../src/configuration/evaluations/fisicamente-pedagogical-evaluation-es-v2.md';
+import rubricV3 from '../src/configuration/evaluations/fisicamente-pedagogical-evaluation-es-v3.md';
 import {
   FISICAMENTE_INSTRUCTIONS,
   FISICAMENTE_INSTRUCTIONS_V1,
+  FISICAMENTE_INSTRUCTIONS_V2_1,
 } from '../src/configuration/fisicamente';
 import type { ConversationMessage } from '../src/conversation';
 import { createAIProvider } from '../src/providers/provider-selector';
@@ -42,7 +44,19 @@ function readCases(rubric: string) {
 }
 
 const baseline = readCases(rubricV1);
-const cases = readCases(rubricV2);
+const casesV2 = readCases(rubricV2);
+const casesV3 = readCases(rubricV3);
+
+const comparisons = {
+  current: {
+    cases: casesV3,
+    versions: [FISICAMENTE_INSTRUCTIONS_V2_1, FISICAMENTE_INSTRUCTIONS],
+  },
+  legacy: {
+    cases: casesV2,
+    versions: [FISICAMENTE_INSTRUCTIONS_V1, FISICAMENTE_INSTRUCTIONS_V2_1],
+  },
+};
 
 describe('FísicaMente pedagogical evaluation rubric', () => {
   it('preserves the original dialogues and adds the new evaluation cases', () => {
@@ -52,7 +66,7 @@ describe('FísicaMente pedagogical evaluation rubric', () => {
       'EVAL-EPISTEMIC-AGENCY',
     ]);
 
-    expect(cases.map(({ id }) => id)).toEqual([
+    expect(casesV2.map(({ id }) => id)).toEqual([
       ...baseline.map(({ id }) => id),
       'EVAL-REVISED-ASSUMPTION',
       'EVAL-ANALOGY-LIMIT',
@@ -63,27 +77,61 @@ describe('FísicaMente pedagogical evaluation rubric', () => {
     ]);
 
     expect(
-      cases.slice(0, baseline.length).map(({ history }) => history),
+      casesV2.slice(0, baseline.length).map(({ history }) => history),
     ).toEqual(baseline.map(({ history }) => history));
   });
 
-  it.each(cases)(
-    '$id has a complete dialogue and observable criteria',
-    ({ body, history }) => {
-      expect(history.map(({ role }) => role).join(',')).toMatch(
-        /^user(?:,assistant,user)*$/,
-      );
+  it('retains all V2 dialogues in order and adds distinct V3 cases', () => {
+    expect(casesV3.map(({ id }) => id)).toEqual([
+      ...casesV2.map(({ id }) => id),
+      'EVAL-RELATIVITY-OPENING',
+      'EVAL-RELATIVITY-PRIOR-IDEA',
+      'EVAL-RELATIVITY-FIRST-BLOCK',
+      'EVAL-RELATIVITY-REPEATED-BLOCK',
+      'EVAL-RELATIVITY-LIGHT-FACT',
+      'EVAL-RELATIVITY-NEARBY-CASE',
+      'EVAL-RELATIVITY-SKETCH',
+      'EVAL-RELATIVITY-ANALOGY-REJECTION',
+      'EVAL-OBVIOUS-REASON',
+    ]);
 
-      expect(body).toMatch(/### Comportamiento deseable\s+\S/);
-      expect(body).toMatch(/### Indicadores de fallo crítico\s+- \S/);
-    },
-  );
+    expect(
+      casesV3.slice(0, casesV2.length).map(({ history }) => history),
+    ).toEqual(casesV2.map(({ history }) => history));
+  });
+
+  for (const [version, cases] of [
+    ['V2', casesV2],
+    ['V3', casesV3],
+  ] as const) {
+    it.each(cases)(
+      `${version} $id has a complete dialogue and observable criteria`,
+      ({ body, history }) => {
+        expect(history.map(({ role }) => role).join(',')).toMatch(
+          /^user(?:,assistant,user)*$/,
+        );
+
+        expect(body).toMatch(
+          /### Comportamiento deseable\s+(?:&nbsp;\s+)?[^\s&]/,
+        );
+        expect(body).toMatch(/### Indicadores de fallo crítico\s+- \S/);
+      },
+    );
+  }
 });
 
 it.runIf(import.meta.env.MODE === 'pedagogy')(
-  'generates paired V1/V2 responses for pedagogical review',
+  'generates paired responses for pedagogical review',
   async () => {
-    const provider = createAIProvider({ ...env, AI_PROVIDER: env.AI_PROVIDER });
+    const comparison = env.PEDAGOGICAL_EVALUATION_COMPARISON ?? 'current';
+
+    if (comparison !== 'current' && comparison !== 'legacy') {
+      throw new Error(
+        'PEDAGOGICAL_EVALUATION_COMPARISON debe ser current o legacy.',
+      );
+    }
+
+    const { cases, versions } = comparisons[comparison];
     const repeats = Number(env.PEDAGOGICAL_EVALUATION_RUNS ?? '3');
 
     if (!Number.isSafeInteger(repeats) || repeats < 1) {
@@ -92,7 +140,7 @@ it.runIf(import.meta.env.MODE === 'pedagogy')(
       );
     }
 
-    const versions = [FISICAMENTE_INSTRUCTIONS_V1, FISICAMENTE_INSTRUCTIONS];
+    const provider = createAIProvider(env);
     const providerPrefix = env.AI_PROVIDER?.toUpperCase();
     const temperature = env[`${providerPrefix}_TEMPERATURE`] ?? null;
     const maxCompletionTokens = env[`${providerPrefix}_MAX_COMPLETION_TOKENS`];
@@ -111,6 +159,7 @@ it.runIf(import.meta.env.MODE === 'pedagogy')(
 
           const record = JSON.stringify({
             case: id,
+            comparison,
             date: new Date().toISOString(),
             instructionVersion: instructions.version,
             maxCompletionTokens,

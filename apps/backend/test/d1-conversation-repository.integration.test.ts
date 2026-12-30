@@ -11,10 +11,15 @@ import archiveMigration from '../migrations/0004_archive_queries.sql?raw';
 import sessionArchiveMigration from '../migrations/0005_session_archive_queries.sql?raw';
 import providerMigration from '../migrations/0006_conversation_provider.sql?raw';
 import {
+  FISICAMENTE_INSTRUCTIONS,
+  FISICAMENTE_INSTRUCTIONS_V2_1,
+} from '../src/configuration/fisicamente';
+import {
   ConversationService,
   type AIProvider,
   type Conversation,
 } from '../src/conversation';
+import { handleRequest, type Env } from '../src/index';
 import { D1ConversationRepository } from '../src/persistence';
 
 let database: D1Database;
@@ -56,6 +61,7 @@ describe('D1ConversationRepository', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     await miniflare?.dispose();
   });
 
@@ -177,6 +183,110 @@ describe('D1ConversationRepository', () => {
       metadata_json: '{"version":"2026-12"}',
       resource_id: 'resource-1',
     });
+  });
+
+  it('records active V3 in D1 without rewriting V2.1 history or switching models', async () => {
+    const historical = createConversation();
+    const start = createStart();
+    const historicalVersion = FISICAMENTE_INSTRUCTIONS_V2_1.version;
+    await repository.startRequest({
+      ...start,
+      instructionVersion: historicalVersion,
+    });
+
+    await repository.completeRequest(
+      {
+        ...historical,
+        metadata: {
+          ...historical.metadata,
+          instructionVersion: historicalVersion,
+        },
+      },
+      [],
+    );
+
+    const providerFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        choices: [
+          { message: { content: 'Respuesta nueva', role: 'assistant' } },
+        ],
+        model: start.provider.model,
+        usage: { completion_tokens: 5, prompt_tokens: 10, total_tokens: 15 },
+      }),
+    );
+
+    vi.stubGlobal('fetch', providerFetch);
+
+    const env: Env = {
+      AI_PROVIDER: 'groq',
+      ALLOWED_ORIGIN: 'http://localhost:5173',
+      DB: database,
+      GROQ_API_KEY: 'test-key',
+      GROQ_MAX_COMPLETION_TOKENS: '1024',
+      GROQ_MODEL: 'new-default-model',
+      PROVIDER_USAGE_LIMITER: {
+        get: () => ({
+          fetch: () => Promise.resolve(Response.json({ success: true })),
+        }),
+        idFromName: () => ({}),
+      } as unknown as DurableObjectNamespace,
+      REQUEST_RATE_LIMITER: { limit: async () => ({ success: true }) },
+    };
+
+    const response = await handleRequest(
+      new Request('https://api.example.com/', {
+        body: JSON.stringify({
+          conversationId: start.conversationId,
+          message: 'Pregunta nueva',
+          requestId: 'request-2',
+          sessionId: start.sessionId,
+        }),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      }),
+      env,
+    );
+
+    const activeVersion = FISICAMENTE_INSTRUCTIONS.version;
+    expect(response.status).toBe(200);
+
+    await expect(response.json()).resolves.toMatchObject({
+      metadata: { instructionVersion: activeVersion, provider: start.provider },
+    });
+
+    expect(providerFetch).toHaveBeenCalledOnce();
+
+    expect(
+      JSON.parse(providerFetch.mock.calls[0][1]?.body as string),
+    ).toMatchObject({
+      model: start.provider.model,
+      messages: [
+        { content: FISICAMENTE_INSTRUCTIONS.content, role: 'system' },
+        ...historical.messages,
+        { content: 'Pregunta nueva', role: 'user' },
+      ],
+    });
+
+    await expect(
+      database
+        .prepare('SELECT id, instruction_version FROM requests ORDER BY id')
+        .all(),
+    ).resolves.toMatchObject({
+      results: [
+        {
+          id: start.requestId,
+          instruction_version: historicalVersion,
+        },
+        {
+          id: 'request-2',
+          instruction_version: activeVersion,
+        },
+      ],
+    });
+
+    await expect(
+      repository.findProvider(start.conversationId, start.sessionId),
+    ).resolves.toEqual(start.provider);
   });
 
   it('reserves request identifiers idempotently without duplicating messages', async () => {

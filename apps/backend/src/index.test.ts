@@ -859,7 +859,7 @@ describe('handleRequest', () => {
     expect(providerUsageFetch).not.toHaveBeenCalled();
   });
 
-  it('processes a request through the configured Groq provider', async () => {
+  it('sends active V3 instructions to Groq and records their version', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         choices: [
@@ -904,9 +904,17 @@ describe('handleRequest', () => {
       content: FISICAMENTE_INSTRUCTIONS.content,
       role: 'system',
     });
+    expect(repositoryMocks.completeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          instructionVersion: FISICAMENTE_INSTRUCTIONS.version,
+        }),
+      }),
+      [],
+    );
   });
 
-  it('switches to OpenAI without changing the HTTP or conversation flow', async () => {
+  it('sends active V3 instructions to OpenAI and records their version', async () => {
     const openAIEnv: Env = {
       ALLOWED_ORIGIN: env.ALLOWED_ORIGIN,
       AI_PROVIDER: 'openai',
@@ -951,6 +959,7 @@ describe('handleRequest', () => {
     expect(await response.json()).toMatchObject({
       message: { content: 'Respuesta generada por OpenAI', role: 'assistant' },
       metadata: {
+        instructionVersion: FISICAMENTE_INSTRUCTIONS.version,
         provider: { model: openAIEnv.OPENAI_MODEL, name: 'openai' },
         tokenUsage: { input: 11, output: 6, total: 17 },
       },
@@ -965,9 +974,17 @@ describe('handleRequest', () => {
       content: FISICAMENTE_INSTRUCTIONS.content,
       role: 'developer',
     });
+    expect(repositoryMocks.completeRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          instructionVersion: FISICAMENTE_INSTRUCTIONS.version,
+        }),
+      }),
+      [],
+    );
   });
 
-  it('applies the Anthropic allowance and records its selected model and token usage', async () => {
+  it('sends active V3 instructions to Anthropic and applies its allowance', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         content: [{ type: 'text', text: 'Respuesta generada por Claude' }],

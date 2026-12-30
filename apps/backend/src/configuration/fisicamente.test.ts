@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FISICAMENTE_INSTRUCTIONS,
   FISICAMENTE_INSTRUCTIONS_V1,
+  FISICAMENTE_INSTRUCTIONS_V2_1,
   FISICAMENTE_PROMPT,
   KNOWLEDGE_IN_PIECES_REFERENCE,
 } from './fisicamente';
@@ -59,7 +60,7 @@ describe('FísicaMente configuration', () => {
   });
 
   it('uses the official name and both references in order in V2.1', async () => {
-    const { content, version } = FISICAMENTE_INSTRUCTIONS;
+    const { content, version } = FISICAMENTE_INSTRUCTIONS_V2_1;
     const primary =
       '<instrucciones-principales id="fisicamente-kip-es" version="v2.1">';
     const base = '<referencia id="knowledge-in-pieces-es" version="v1">';
@@ -83,6 +84,35 @@ describe('FísicaMente configuration', () => {
 
     expect(await fingerprint(content)).toBe(
       'cfaa694bcd5c8cce3eb2b5b291d378064b089a88702ff2740740d89e2f992a9b',
+    );
+  });
+
+  it('activates V3 with all references in order and no evaluation rubric', async () => {
+    const { content, version } = FISICAMENTE_INSTRUCTIONS;
+
+    expect(version).toBe(
+      'fisicamente-kip-es-v3+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1+' +
+        'kip-clinical-analysis-es-v1+kip-situations-es-v1',
+    );
+
+    expect(content).toMatch(/^Regla de precedencia:/);
+    expect(
+      content.match(
+        /<(?:instrucciones-principales|referencia) id="[^"]+" version="[^"]+">/g,
+      ),
+    ).toEqual([
+      '<instrucciones-principales id="fisicamente-kip-es" version="v3">',
+      '<referencia id="knowledge-in-pieces-es" version="v1">',
+      '<referencia id="kip-clinical-interventions-es" version="v1">',
+      '<referencia id="kip-clinical-analysis-es" version="v1">',
+      '<referencia id="kip-situations-es" version="v1">',
+    ]);
+    expect(content).toContain(
+      'Sos FísicaMente, un tutor conversacional de física.',
+    );
+    expect(content).not.toMatch(/EVAL-|Indicadores de fallo crítico/);
+    expect(await fingerprint(content)).toBe(
+      'ffe9ebfd79155eb67dd718f1cea906ddf2008927af69a50752a821ed8590e400',
     );
   });
 });
