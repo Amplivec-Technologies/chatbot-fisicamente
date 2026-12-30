@@ -704,10 +704,15 @@ textarea[aria-invalid='true']::placeholder {
   }
 
   .composer-dock {
+    --scrollbar-clearance: var(--space-3);
     position: sticky;
     z-index: 1;
     inset-block: 0;
-    padding: var(--space-1) var(--chat-gutter);
+    margin-inline-end: var(--scrollbar-clearance);
+    padding-block: var(--space-1);
+    padding-inline-start: var(--chat-gutter);
+    padding-inline-end: calc(var(--chat-gutter) - var(--scrollbar-clearance));
+    overflow: clip;
     background: var(--brand-black);
   }
 
