@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-visual"
     />
     <meta name="theme-color" content="#00072c" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -111,47 +111,49 @@
           </select>
           <p id="provider-status" role="status"></p>
         </div>
-        <form id="message-form" class="composer" novalidate>
-          <label for="message-input">Tu mensaje</label>
-          <div class="input-row">
-            <textarea
-              id="message-input"
-              name="message"
-              rows="1"
-              maxlength="600"
-              placeholder="Escribí tu consulta..."
-              aria-describedby="message-error"
-              required
-            ></textarea>
-            <button type="submit" aria-label="Enviar mensaje">
-              <svg viewBox="1.5 -0.75 24 24" aria-hidden="true">
-                <path d="m5 12 14-7-4 14-3-6-7-1Z"></path>
-                <path d="m12 13 7-8"></path>
-              </svg>
-            </button>
-          </div>
-          <div class="composer-meta">
-            <p><span id="character-count">0</span>/600</p>
-          </div>
-          <div class="request-status">
-            <p id="message-processing" role="status" hidden>
-              Generando respuesta…
-            </p>
-            <p
-              id="message-error"
-              class="message-error"
-              aria-live="assertive"
-            ></p>
-            <button
-              id="retry-message"
-              class="retry-button"
-              type="button"
-              hidden
-            >
-              Reintentar
-            </button>
-          </div>
-        </form>
+        <div class="composer-dock">
+          <form id="message-form" class="composer" novalidate>
+            <label for="message-input">Tu mensaje</label>
+            <div class="input-row">
+              <textarea
+                id="message-input"
+                name="message"
+                rows="1"
+                maxlength="600"
+                placeholder="Escribí tu consulta..."
+                aria-describedby="message-error"
+                required
+              ></textarea>
+              <button type="submit" aria-label="Enviar mensaje">
+                <svg viewBox="1.5 -0.75 24 24" aria-hidden="true">
+                  <path d="m5 12 14-7-4 14-3-6-7-1Z"></path>
+                  <path d="m12 13 7-8"></path>
+                </svg>
+              </button>
+            </div>
+            <div class="composer-meta">
+              <p><span id="character-count">0</span>/600</p>
+            </div>
+            <div class="request-status">
+              <p id="message-processing" role="status" hidden>
+                Generando respuesta…
+              </p>
+              <p
+                id="message-error"
+                class="message-error"
+                aria-live="assertive"
+              ></p>
+              <button
+                id="retry-message"
+                class="retry-button"
+                type="button"
+                hidden
+              >
+                Reintentar
+              </button>
+            </div>
+          </form>
+        </div>
         <nav class="legal-links" aria-label="Información legal">
           <a href="/politica-de-privacidad">Política de Privacidad</a>
           <a href="/terminos-de-uso">Términos y Condiciones de Uso</a>

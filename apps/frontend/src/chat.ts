@@ -78,8 +78,25 @@ function createMessage(
   return message;
 }
 
-function scrollToLatest(conversation: HTMLElement): void {
-  conversation.scrollTo({ top: conversation.scrollHeight });
+function scrollConversation(
+  elements: ChatElements,
+  position: 'start' | 'end',
+): void {
+  const { conversation, messageList } = elements;
+
+  if (getComputedStyle(conversation).overflowY === 'visible') {
+    if (position === 'start') {
+      conversation.parentElement?.scrollTo({ top: 0 });
+    } else {
+      messageList.lastElementChild?.scrollIntoView({ block: 'start' });
+    }
+
+    return;
+  }
+
+  conversation.scrollTo({
+    top: position === 'start' ? 0 : conversation.scrollHeight,
+  });
 }
 
 function resizeInput(input: HTMLTextAreaElement): void {
@@ -190,7 +207,7 @@ export function initializeChat(
 
   if (previousMessages.length > 0) {
     elements.starters.hidden = true;
-    scrollToLatest(elements.conversation);
+    scrollConversation(elements, 'end');
   }
 
   if (failedMessageText !== null) {
@@ -251,7 +268,7 @@ export function initializeChat(
     elements.processing.hidden = false;
     elements.retry.hidden = true;
     resizeInput(elements.input);
-    scrollToLatest(elements.conversation);
+    scrollConversation(elements, 'end');
 
     try {
       const response = retryingPendingRequest
@@ -262,7 +279,7 @@ export function initializeChat(
       elements.messageList.append(
         createMessage(root, response.content, response.role),
       );
-      scrollToLatest(elements.conversation);
+      scrollConversation(elements, 'end');
       failedMessageText = null;
     } catch (error) {
       userMessage.remove();
@@ -363,7 +380,7 @@ export function initializeChat(
     elements.characterCount.textContent = '0';
     resizeInput(elements.input);
     elements.starters.hidden = false;
-    elements.conversation.scrollTo({ top: 0 });
+    scrollConversation(elements, 'start');
     elements.input.focus();
   });
 }

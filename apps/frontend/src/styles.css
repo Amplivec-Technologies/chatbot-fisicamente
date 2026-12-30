@@ -170,11 +170,16 @@ button:focus-visible,
 }
 
 .chat-page body {
-  --chat-height: min(100dvh, var(--visual-viewport-height, 100dvh));
+  --chat-height: var(--visual-viewport-height, 100dvh);
   position: fixed;
   inset: var(--visual-viewport-top, 0px) 0 auto;
   min-height: 0;
   height: var(--chat-height);
+  overflow: clip;
+}
+
+.chat-viewport-reduced body {
+  container: chat-viewport / size;
 }
 
 .chat-page .skip-link {
@@ -186,6 +191,7 @@ button:focus-visible,
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) minmax(0, max-content);
   height: 100%;
+  overflow: clip;
   background: var(--brand-smoke);
 }
 
@@ -671,6 +677,47 @@ textarea[aria-invalid='true']::placeholder {
 
   .message {
     max-width: min(85%, 42rem);
+  }
+}
+
+@container chat-viewport (max-height: 32rem) {
+  .chat-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    margin-block: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .conversation {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  .composer-area {
+    display: contents;
+  }
+
+  .provider-field {
+    margin-inline: var(--chat-gutter);
+  }
+
+  .composer-dock {
+    position: sticky;
+    z-index: 1;
+    inset-block: 0;
+    padding: var(--space-1) var(--chat-gutter);
+    background: var(--brand-black);
+  }
+
+  .chat-shell .legal-links,
+  .chat-shell .attribution {
+    margin-inline: var(--chat-gutter);
+  }
+
+  .chat-shell .attribution {
+    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
   }
 }
 
