@@ -4,6 +4,7 @@ import {
   FISICAMENTE_INSTRUCTIONS,
   FISICAMENTE_INSTRUCTIONS_V1,
   FISICAMENTE_INSTRUCTIONS_V2_1,
+  FISICAMENTE_INSTRUCTIONS_V3,
   FISICAMENTE_PROMPT,
   KNOWLEDGE_IN_PIECES_REFERENCE,
 } from './fisicamente';
@@ -87,32 +88,44 @@ describe('FísicaMente configuration', () => {
     );
   });
 
-  it('activates V3 with all references in order and no evaluation rubric', async () => {
-    const { content, version } = FISICAMENTE_INSTRUCTIONS;
+  it.each([
+    {
+      instructions: FISICAMENTE_INSTRUCTIONS_V3,
+      promptVersion: 'v3',
+      sha256:
+        'ffe9ebfd79155eb67dd718f1cea906ddf2008927af69a50752a821ed8590e400',
+    },
+    {
+      instructions: FISICAMENTE_INSTRUCTIONS,
+      promptVersion: 'v3.1',
+      sha256:
+        '95db34891fe45123d2bc18d9cbb561194bcaf087387d4328fa3a609d0bfdf9ca',
+    },
+  ])(
+    'composes $promptVersion with all references in order and no evaluation rubric',
+    async ({ instructions: { content, version }, promptVersion, sha256 }) => {
+      expect(version).toBe(
+        `fisicamente-kip-es-${promptVersion}+knowledge-in-pieces-es-v1+` +
+          'kip-clinical-interventions-es-v1+kip-clinical-analysis-es-v1+kip-situations-es-v1',
+      );
 
-    expect(version).toBe(
-      'fisicamente-kip-es-v3+knowledge-in-pieces-es-v1+kip-clinical-interventions-es-v1+' +
-        'kip-clinical-analysis-es-v1+kip-situations-es-v1',
-    );
-
-    expect(content).toMatch(/^Regla de precedencia:/);
-    expect(
-      content.match(
-        /<(?:instrucciones-principales|referencia) id="[^"]+" version="[^"]+">/g,
-      ),
-    ).toEqual([
-      '<instrucciones-principales id="fisicamente-kip-es" version="v3">',
-      '<referencia id="knowledge-in-pieces-es" version="v1">',
-      '<referencia id="kip-clinical-interventions-es" version="v1">',
-      '<referencia id="kip-clinical-analysis-es" version="v1">',
-      '<referencia id="kip-situations-es" version="v1">',
-    ]);
-    expect(content).toContain(
-      'Sos FísicaMente, un tutor conversacional de física.',
-    );
-    expect(content).not.toMatch(/EVAL-|Indicadores de fallo crítico/);
-    expect(await fingerprint(content)).toBe(
-      'ffe9ebfd79155eb67dd718f1cea906ddf2008927af69a50752a821ed8590e400',
-    );
-  });
+      expect(content).toMatch(/^Regla de precedencia:/);
+      expect(
+        content.match(
+          /<(?:instrucciones-principales|referencia) id="[^"]+" version="[^"]+">/g,
+        ),
+      ).toEqual([
+        `<instrucciones-principales id="fisicamente-kip-es" version="${promptVersion}">`,
+        '<referencia id="knowledge-in-pieces-es" version="v1">',
+        '<referencia id="kip-clinical-interventions-es" version="v1">',
+        '<referencia id="kip-clinical-analysis-es" version="v1">',
+        '<referencia id="kip-situations-es" version="v1">',
+      ]);
+      expect(content).toContain(
+        'Sos FísicaMente, un tutor conversacional de física.',
+      );
+      expect(content).not.toMatch(/EVAL-|Indicadores de fallo crítico/);
+      expect(await fingerprint(content)).toBe(sha256);
+    },
+  );
 });

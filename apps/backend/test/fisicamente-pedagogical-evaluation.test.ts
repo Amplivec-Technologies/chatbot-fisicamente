@@ -93,6 +93,7 @@ describe('FísicaMente pedagogical evaluation rubric', () => {
       'EVAL-RELATIVITY-SKETCH',
       'EVAL-RELATIVITY-ANALOGY-REJECTION',
       'EVAL-OBVIOUS-REASON',
+      'EVAL-GRAVITY-WITHHOLD-JUDGMENT',
     ]);
 
     expect(

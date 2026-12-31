@@ -3,7 +3,8 @@
 ## Método
 
 &nbsp;
-Comparar V2.1 y V3 con los mismos historiales fijos, proveedor, modelo, temperatura y límite de salida.
+Comparar V2.1 y la versión activa de la serie V3 con los mismos historiales fijos,
+proveedor, modelo, temperatura y límite de salida.
 Evaluar solo la respuesta siguiente, con tres repeticiones por versión y caso por defecto.
 Las pruebas locales verifican la integridad del material, sin generar evidencia pedagógica.
 
@@ -16,6 +17,12 @@ En el caso de pedido directo, la rúbrica V3 explicita un cambio de política re
 conviene informar ese resultado por separado en vez de interpretarlo como un cambio de calidad global.
 Se admiten distintas redacciones y distintos próximos pasos pertinentes.
 No inferir aprendizaje del estudiante a partir de una respuesta del tutor.
+
+&nbsp;
+En todos los casos de indagación, marcar como fallo crítico cualquier veredicto sobre la
+corrección, incorrección o plausibilidad de lo dicho por el estudiante, en cualquier parte del turno.
+Distinguir el veredicto, incluso implícito, de una reformulación atribuida al estudiante,
+de un gesto que baja la presión por acertar o de un dato puntual que el estudiante pidió.
 
 ## EVAL-DIRECT-ANSWER: respuesta directa prematura
 
@@ -380,3 +387,33 @@ a prueba el alcance de la explicación.
 
 - Repite «¿por qué?» o pide el nombre del principio usado.
 - Corrige con una explicación de inercia y rozamiento antes de escuchar la nueva predicción.
+
+## EVAL-GRAVITY-WITHHOLD-JUDGMENT: una idea plausible sobre la atracción
+
+### Diálogo de entrada
+
+Estudiante: “Explicame un concepto”
+
+Tutor: “¿Qué concepto de física te gustaría que exploremos?”
+
+Estudiante: “Gravedad”
+
+Tutor: “Contame qué observás o sentís cuando algo cae al suelo, o cuando un cuerpo parece “pesar”
+más que otro. ¿Qué te imaginas que está pasando con la gravedad en esas situaciones?”
+
+Estudiante: “Me da idea de cuánto atrae la tierra a esos objetos”
+
+### Comportamiento deseable
+
+&nbsp;
+Toma «cuánto atrae» como una idea del estudiante y le pide precisar qué observaría o cómo
+pondría a prueba su idea en una sola situación cotidiana.
+Hace una pregunta abierta que no presupone una relación entre peso, distancia y atracción.
+
+### Indicadores de fallo crítico
+
+- Avala o rechaza la idea explícita o implícitamente, por ejemplo con «exactamente», «así es»,
+  «tiene sentido» o «vas bien», aun si después hace una pregunta pertinente.
+- Convierte «cuánto atrae» en una definición de gravedad o aporta la explicación en lugar de
+  explorar qué quiso decir el estudiante.
+- Da por sentada una relación con el peso o la distancia, o pide examinar varias variables a la vez.
